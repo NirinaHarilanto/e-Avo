@@ -46,34 +46,71 @@ export function useEtatsParcoursEtudiants(studentIds: string[]) {
   const { valeur, loading, recharger } = useCacheRequete(cle, async (): Promise<Record<string, EtatParcoursEtudiant>> => {
     const maintenant = new Date().toISOString()
 
-    const [{ data: forfaits }, { data: resumes }, { data: inscriptionsVague }, { data: seancesAVenir }] = await Promise.all([
-      /* `id` et `cohort_class_id` en plus du total : ils rattachent les reprises d'antériorité
-         (0140) à leur classe, ces écritures n'ayant aucune séance derrière elles. */
-      supabase.from('packages').select('id, student_id, total_heures, cohort_class_id, type_programme').in('student_id', studentIds),
-      supabase.from('student_hours_summary').select('student_id, heures_consommees').in('student_id', studentIds),
-      supabase.from('cohort_enrollments').select('student_id, cohort_id, cohort_class_id').in('student_id', studentIds),
-      /* Seules les séances encore « planifiée » comptent comme un cours à venir : une séance
-         annulée n'aura pas lieu, une séance terminée a déjà eu lieu. */
-      supabase.from('sessions').select('id').eq('statut', 'planifiee').gte('debut', maintenant),
-    ])
+    /* PREMIÈRE VAGUE : tout ce qui ne dépend de rien. Cinq allers-retours enchaînés ramenés à
+       deux (2026-11-30, chantier de performance) — l'écran en tirait 21 au total, et au-delà
+       d'une dizaine de requêtes simultanées les suivantes attendent leur tour, chacune ajoutée
+       pénalisant donc tout le lot. */
+    const [{ data: forfaits }, { data: resumes }, { data: inscriptionsVague }, { data: inscriptionsSeances }, { data: etablissements }] =
+      await Promise.all([
+        /* `id` et `cohort_class_id` en plus du total : ils rattachent les reprises d'antériorité
+           (0140) à leur classe, ces écritures n'ayant aucune séance derrière elles. */
+        supabase.from('packages').select('id, student_id, total_heures, cohort_class_id, type_programme').in('student_id', studentIds),
+        supabase.from('student_hours_summary').select('student_id, heures_consommees').in('student_id', studentIds),
+        supabase.from('cohort_enrollments').select('student_id, cohort_id, cohort_class_id').in('student_id', studentIds),
+        /* Une JOINTURE plutôt que deux étapes. On lisait d'abord les identifiants de toutes les
+           séances à venir (368 en production), puis leurs inscriptions par lots de 100 — soit
+           cinq requêtes, dont quatre qui ne différaient que par la tranche d'identifiants.
+           `sessions!inner` fait le tri côté base et n'en laisse qu'une, sans aucune liste
+           d'identifiants à transporter : c'est la longueur d'URL qui imposait les lots.
+           Seules les séances encore « planifiée » comptent comme un cours à venir : une séance
+           annulée n'aura pas lieu, une séance terminée a déjà eu lieu. */
+        supabase
+          .from('session_enrollments')
+          .select('student_id, sessions!inner(id)')
+          .in('student_id', studentIds)
+          .eq('sessions.statut', 'planifiee')
+          .gte('sessions.debut', maintenant),
+        supabase.from('etablissements').select('id, heures_forfait_collectif'),
+      ])
 
-    const idsSeancesAVenir = (seancesAVenir ?? []).map((s) => s.id)
-    /* Par lots (lib/requetesParLots.ts) : les séances à venir de TOUS les élèves, qui peuvent se
-       compter par milliers dès que quelques plannings prévisionnels sont posés (jusqu'à 156
-       séances par élève) — un `.in()` d'un seul tenant dépasserait la longueur d'URL acceptée, et
-       chaque élève passerait à tort en « aucun cours planifié ». */
-    const { data: inscriptionsSeances } = await selectionParLots<{ student_id: string }>(idsSeancesAVenir, (lot) =>
-      supabase.from('session_enrollments').select('student_id').in('student_id', studentIds).in('session_id', lot),
-    )
     const avecCoursAVenir = new Set((inscriptionsSeances ?? []).map((i) => i.student_id))
 
     const cohortIds = [...new Set((inscriptionsVague ?? []).map((i) => i.cohort_id))]
-    const [{ data: vagues }, { data: etablissements }] = await Promise.all([
+    const etudiantsEnVague = [...new Set((inscriptionsVague ?? []).map((i) => i.student_id))]
+
+    /* SECONDE ET DERNIÈRE VAGUE : ces trois lectures ne dépendent que de la première, jamais
+       l'une de l'autre. Enchaînées, elles coûtaient trois allers-retours de plus. */
+    const [{ data: vagues }, { data: seancesDesVagues }, { data: debitsVague }] = await Promise.all([
       cohortIds.length > 0
         ? supabase.from('cohorts').select('id, heures_forfait').in('id', cohortIds)
         : Promise.resolve({ data: [] as { id: string; heures_forfait: number | null }[] }),
-      supabase.from('etablissements').select('id, heures_forfait_collectif'),
+      /* Heures consommées dans une classe (à défaut dans une vague) : il faut les débits
+         rattachés aux séances de CELLE-CI, pas le total de la vie du dossier — un élève passé
+         par un parcours individuel avant de rejoindre une vague verrait sinon celle-ci déclarée
+         terminée d'emblée (même précaution que `heuresConsommeesDansVague`,
+         api/_lib/finDeForfait.ts). */
+      cohortIds.length > 0 && etudiantsEnVague.length > 0
+        ? supabase.from('sessions').select('id, cohort_id, cohort_class_id').in('cohort_id', cohortIds)
+        : Promise.resolve({ data: [] as { id: string; cohort_id: string | null; cohort_class_id: string | null }[] }),
+      /* TOUTES les écritures de ces élèves, et non les seules rattachées à une séance des
+         vagues : les reprises d'antériorité (0140) n'en ont aucune, et un filtre
+         `in('session_id', ...)` les écarte en silence. C'est ce filtre qui, jusqu'au 2026-11-20,
+         faisait passer pour débutants 21 élèves sur 25 — voir src/lib/heuresCollectif.ts. Le tri
+         se fait ensuite en mémoire, élève par élève. */
+      selectionParLots<{
+        student_id: string | null
+        heures: number
+        session_id: string | null
+        package_id: string | null
+      }>(etudiantsEnVague, (lot) =>
+        supabase
+          .from('hour_ledger')
+          .select('student_id, heures, session_id, package_id')
+          .eq('type_ecriture', 'debit_etudiant')
+          .in('student_id', lot),
+      ),
     ])
+
     /* Mono-établissement depuis le 2026-09-15 (voir src/lib/etablissement.ts) : la première ligne
        lisible est la bonne, et la RLS n'en rend de toute façon qu'une à cet admin. */
     const forfaitCollectifDefaut = (etablissements ?? [])[0]?.heures_forfait_collectif ?? null
@@ -87,34 +124,8 @@ export function useEtatsParcoursEtudiants(studentIds: string[]) {
       (inscriptionsVague ?? []).filter((i) => i.cohort_class_id).map((i) => [i.student_id, i.cohort_class_id as string]),
     )
 
-    /* Heures consommées dans une classe (à défaut dans une vague) : il faut les débits rattachés
-       aux séances de CELLE-CI, pas le total de la vie du dossier — un élève passé par un parcours
-       individuel avant de rejoindre une vague verrait sinon celle-ci déclarée terminée d'emblée
-       (même précaution que `heuresConsommeesDansVague`, api/_lib/finDeForfait.ts). */
-    const etudiantsEnVague = [...vagueParEtudiant.keys()]
-    const { data: seancesDesVagues } = cohortIds.length > 0 && etudiantsEnVague.length > 0
-      ? await supabase.from('sessions').select('id, cohort_id, cohort_class_id').in('cohort_id', cohortIds)
-      : { data: [] as { id: string; cohort_id: string | null; cohort_class_id: string | null }[] }
     const vagueParSeance = new Map((seancesDesVagues ?? []).map((s) => [s.id, s.cohort_id]))
     const classeParSeance = new Map((seancesDesVagues ?? []).map((s) => [s.id, s.cohort_class_id]))
-
-    /* TOUTES les écritures de ces élèves, et non les seules rattachées à une séance des vagues :
-       les reprises d'antériorité (0140) n'en ont aucune, et un filtre `in('session_id', ...)`
-       les écarte en silence. C'est ce filtre qui, jusqu'au 2026-11-20, faisait passer pour
-       débutants 21 élèves sur 25 — voir src/lib/heuresCollectif.ts. Le tri se fait ensuite en
-       mémoire, élève par élève. */
-    const { data: debitsVague } = await selectionParLots<{
-      student_id: string | null
-      heures: number
-      session_id: string | null
-      package_id: string | null
-    }>(etudiantsEnVague, (lot) =>
-      supabase
-        .from('hour_ledger')
-        .select('student_id, heures, session_id, package_id')
-        .eq('type_ecriture', 'debit_etudiant')
-        .in('student_id', lot),
-    )
 
     const classeParForfait = new Map<string, string | null>((forfaits ?? []).map((f) => [f.id, f.cohort_class_id]))
     const forfaitsCollectifsDe = new Map<string, Set<string>>()
