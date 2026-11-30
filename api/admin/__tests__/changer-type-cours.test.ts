@@ -34,6 +34,9 @@ interface Ligne {
 
 let base: Record<string, Ligne[]> = {}
 let journal: { table: string; operation: string; filtres: Record<string, unknown>; valeurs?: unknown }[] = []
+/* Refus que la base opposera à l'insertion dans cette table — sert à rejouer un trigger qui
+   raise (capacité d'une classe, 0074), dont le message doit remonter tel quel à l'admin. */
+let refusInsertion: { table: string; message: string } | null = null
 
 function correspond(ligne: Ligne, filtres: Record<string, unknown>): boolean {
   return Object.entries(filtres).every(([colonne, valeur]) => {
@@ -76,6 +79,9 @@ function clientFactice() {
           then(resoudre: (valeur: unknown) => unknown, rejeter?: (raison: unknown) => unknown) {
             const lignes = (base[table] ?? []).filter((l) => correspond(l, filtres))
             journal.push({ table, operation, filtres, valeurs })
+            if (operation === 'insert' && refusInsertion?.table === table) {
+              return Promise.resolve({ data: null, error: { message: refusInsertion.message } }).then(resoudre, rejeter)
+            }
             if (operation === 'delete') {
               base[table] = (base[table] ?? []).filter((l) => !correspond(l, filtres))
             }
@@ -140,9 +146,12 @@ function seance(id: string, type: string) {
 beforeEach(() => {
   parcoursMesure = { forfait: 20, consommees: 0 }
   journal = []
+  refusInsertion = null
   annulerUneSeance.mockClear()
   base = {
     profiles: [{ id: 'eleve-1', prenom: 'Aina', nom: 'RAKOTO', status: 'approved', etablissement_id: 'etab-1' }],
+    cohorts: [{ id: 'vague-1', nom: 'Novembre', etablissement_id: 'etab-1' }],
+    cohort_classes: [{ id: 'classe-1', nom: 'CLASSE 1', niveau: 'intermediate', cohort_id: 'vague-1' }],
     cohort_enrollments: [],
     session_enrollments: [],
     packages: [],
@@ -157,7 +166,7 @@ describe('api/admin/changer-type-cours — qui a le droit de basculer', () => {
     parcoursMesure = { forfait: 20, consommees: 6 }
     base.packages = [{ id: 'forfait-1', student_id: 'eleve-1', total_heures: 20, type_programme: 'individuel', clos_le: null }]
 
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { error: string }
 
     expect(reponse.status).toBe(409)
@@ -167,31 +176,31 @@ describe('api/admin/changer-type-cours — qui a le droit de basculer', () => {
 
   it('accepte quand aucune heure n’a encore été suivie', async () => {
     parcoursMesure = { forfait: 20, consommees: 0 }
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     expect(reponse.status).toBe(200)
   })
 
   it('accepte quand le forfait est entièrement consommé', async () => {
     parcoursMesure = { forfait: 20, consommees: 20 }
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     expect(reponse.status).toBe(200)
   })
 
   it('refuse de basculer vers le type déjà en place', async () => {
     base.cohort_enrollments = [{ id: 'insc-1', student_id: 'eleve-1', cohort_id: 'vague-1', cohort_class_id: 'classe-1' }]
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     expect(reponse.status).toBe(409)
   })
 
   it('refuse un élève d’un autre établissement', async () => {
     base.profiles = [{ id: 'eleve-1', prenom: 'Aina', nom: 'RAKOTO', status: 'approved', etablissement_id: 'etab-2' }]
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     expect(reponse.status).toBe(404)
   })
 
   it('refuse un compte supprimé', async () => {
     base.profiles = [{ id: 'eleve-1', prenom: 'Aina', nom: 'RAKOTO', status: 'suspended', etablissement_id: 'etab-1' }]
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     expect(reponse.status).toBe(409)
   })
 })
@@ -205,7 +214,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
   })
 
   it('annule la séance individuelle à venir et clôt l’affectation de professeur', async () => {
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { seancesAnnulees: number; typeApres: string }
 
     expect(reponse.status).toBe(200)
@@ -224,7 +233,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
   /* Une séance annulée garde son inscription — c'est elle qui dit pour qui elle avait été posée,
      et c'est elle que lit la notification envoyée juste après (même choix que retirer-professeur). */
   it('conserve l’inscription d’une séance annulée', async () => {
-    await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     expect(journal.filter((o) => o.table === 'session_enrollments' && o.operation === 'delete')).toEqual([])
   })
 
@@ -235,7 +244,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
       { id: 'insc-s1-bis', session_id: 's1', student_id: 'eleve-2', sessions: seance('s1', 'individuel') },
     ]
 
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { seancesAnnulees: number; inscriptionsRetirees: number }
 
     expect(annulerUneSeance).not.toHaveBeenCalled()
@@ -244,7 +253,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
   })
 
   it('supprime le forfait jamais entamé ni réglé, pour ne pas gonfler les heures du suivant', async () => {
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { forfaitsSupprimes: number; forfaitsSoldes: unknown[] }
 
     expect(corps.forfaitsSupprimes).toBe(1)
@@ -257,7 +266,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
   it('solde sans le supprimer un forfait entièrement consommé', async () => {
     parcoursMesure = { forfait: 20, consommees: 20 }
 
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { forfaitsSupprimes: number; forfaitsSoldes: { heures: number }[] }
 
     expect(corps.forfaitsSupprimes).toBe(0)
@@ -268,7 +277,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
   it('solde et signale un forfait jamais entamé mais déjà réglé', async () => {
     base.student_payments = [{ id: 'pay-1', package_id: 'forfait-1', supprime_le: null }]
 
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { forfaitsSoldes: { reglementATraiter: boolean }[] }
 
     expect(corps.forfaitsSoldes).toEqual([{ heures: 20, type: 'individuel', reglementATraiter: true }])
@@ -281,7 +290,7 @@ describe('api/admin/changer-type-cours — individuel vers collectif', () => {
   it('ne supprime pas un forfait retenu par un règlement supprimé', async () => {
     base.student_payments = [{ id: 'pay-1', package_id: 'forfait-1', supprime_le: '2026-11-01T00:00:00Z' }]
 
-    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
     const corps = (await reponse.json()) as { forfaitsSupprimes: number; forfaitsSoldes: { reglementATraiter: boolean }[] }
 
     expect(corps.forfaitsSupprimes).toBe(0)
@@ -330,5 +339,105 @@ describe('api/admin/changer-type-cours — collectif vers individuel', () => {
   it('refuse une cible inconnue', async () => {
     const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'duo' }))
     expect(reponse.status).toBe(400)
+  })
+})
+
+/* Rattachement à la vague dans le même geste — demande client du 2026-11-30 : « il faudrait lui
+   demander sur le pop-up quelle vague et quelle classe, une fois validé, il faudrait que cela
+   soit pris en compte instantanément dans cours collectif et sur la fiche étudiants ».
+
+   Ce que ces tests gardent, et qui coûterait cher à perdre : l'ORDRE. L'inscription est posée
+   avant la moindre annulation, parce qu'elle est la seule étape qu'une règle de la base peut
+   légitimement refuser (7 élèves par classe, 0074) — et qu'un refus après l'annulation des
+   séances, suppressions d'événements Google comprises, laisserait l'élève sans rien. */
+describe('api/admin/changer-type-cours — rattachement à la vague', () => {
+  it('inscrit l’élève dans la vague et la classe demandées', async () => {
+    const reponse = await handler(
+      requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }),
+    )
+    const corps = (await reponse.json()) as { vagueRejointe: { nom: string; classe: string | null } }
+
+    expect(reponse.status).toBe(200)
+    const inscription = journal.find((o) => o.table === 'cohort_enrollments' && o.operation === 'insert')
+    expect(inscription?.valeurs).toEqual({
+      etablissement_id: 'etab-1',
+      student_id: 'eleve-1',
+      cohort_id: 'vague-1',
+      cohort_class_id: 'classe-1',
+    })
+    expect(corps.vagueRejointe).toEqual({ nom: 'Novembre', classe: 'CLASSE 1' })
+  })
+
+  it('pose l’inscription AVANT d’annuler quoi que ce soit', async () => {
+    base.session_enrollments = [
+      { id: 'insc-s1', student_id: 'eleve-1', session_id: 's1', sessions: seance('s1', 'individuel') },
+    ]
+    base.teacher_assignments = [{ id: 'aff-1', student_id: 'eleve-1', date_fin: null }]
+
+    await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
+
+    const rangInscription = journal.findIndex((o) => o.table === 'cohort_enrollments' && o.operation === 'insert')
+    const rangCloture = journal.findIndex((o) => o.table === 'teacher_assignments' && o.operation === 'update')
+    expect(rangInscription).toBeGreaterThanOrEqual(0)
+    expect(rangInscription).toBeLessThan(rangCloture)
+    expect(annulerUneSeance).toHaveBeenCalled()
+  })
+
+  it('n’annule RIEN quand la base refuse l’inscription, et rend son message', async () => {
+    refusInsertion = { table: 'cohort_enrollments', message: 'Cette classe compte déjà 7 élèves, le maximum autorisé.' }
+    base.session_enrollments = [
+      { id: 'insc-s1', student_id: 'eleve-1', session_id: 's1', sessions: seance('s1', 'individuel') },
+    ]
+    base.teacher_assignments = [{ id: 'aff-1', student_id: 'eleve-1', date_fin: null }]
+
+    const reponse = await handler(
+      requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }),
+    )
+    const corps = (await reponse.json()) as { error: string }
+
+    expect(reponse.status).toBe(409)
+    expect(corps.error).toContain('7 élèves')
+    expect(annulerUneSeance).not.toHaveBeenCalled()
+    expect(journal.filter((o) => o.table === 'teacher_assignments' && o.operation === 'update')).toEqual([])
+  })
+
+  it('exige la vague', async () => {
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif' }))
+    expect(reponse.status).toBe(400)
+    expect(annulerUneSeance).not.toHaveBeenCalled()
+  })
+
+  /* Le corps de la requête vient d'un navigateur : une vague d'un autre établissement n'y est
+     pas plus improbable qu'ailleurs, et la route ne la croit pas sur parole. */
+  it('refuse une vague d’un autre établissement', async () => {
+    base.cohorts = [{ id: 'vague-1', nom: 'Novembre', etablissement_id: 'autre-etab' }]
+    const reponse = await handler(
+      requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }),
+    )
+    expect(reponse.status).toBe(404)
+  })
+
+  it('refuse une classe qui n’appartient pas à la vague choisie', async () => {
+    base.cohort_classes = [{ id: 'classe-1', nom: 'CLASSE 1', niveau: 'intermediate', cohort_id: 'autre-vague' }]
+    const reponse = await handler(
+      requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }),
+    )
+    expect(reponse.status).toBe(400)
+  })
+
+  /* Une vague sans aucune classe reste rattachable : la classe se régularise ensuite. */
+  it('accepte une vague sans classe', async () => {
+    const reponse = await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1' }))
+    const corps = (await reponse.json()) as { vagueRejointe: { nom: string; classe: string | null } }
+
+    expect(reponse.status).toBe(200)
+    expect(corps.vagueRejointe).toEqual({ nom: 'Novembre', classe: null })
+  })
+
+  /* L'autre sens ne rattache rien : aucune inscription ne doit partir au passage en individuel. */
+  it('n’inscrit dans aucune vague au retour en individuel', async () => {
+    base.cohort_enrollments = [{ id: 'insc-1', student_id: 'eleve-1', cohort_id: 'vague-1', cohort_class_id: 'classe-1' }]
+    await handler(requete({ studentId: 'eleve-1', cible: 'individuel' }))
+    expect(journal.filter((o) => o.table === 'cohort_enrollments' && o.operation === 'insert')).toEqual([])
   })
 })

@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { jetonAcces } from '../../lib/jetonAcces'
 import { formaterHeures } from '../../lib/heures'
+import { useCohortes } from '../../hooks/useCohortes'
+import { useCohortClasses } from '../../hooks/useCohortClasses'
+import { useCreneauxClasses } from '../../hooks/useCreneauxClasses'
+import { LABEL_NIVEAU_CLASSE, libelleCreneau } from '../../lib/classesCollectif'
 import { Modale } from '../ui/Modale'
 import { boutonNeutreStyle, boutonPrimaireStyle } from '../ui/Boutons'
 import { MessageErreur, MessageInfo, MessageSucces } from '../ui/Etats'
@@ -12,6 +16,19 @@ interface Resultat {
   inscriptionsRetirees: number
   forfaitsSoldes: { heures: number; type: string; reglementATraiter: boolean }[]
   forfaitsSupprimes: number
+  /* Renseignée par la route quand l'élève vient d'être rattaché (passage en collectif). */
+  vagueRejointe: { nom: string; classe: string | null } | null
+}
+
+const champStyle = {
+  border: '1px solid var(--border)',
+  borderRadius: 8,
+  padding: '9px 10px',
+  fontSize: 12.5,
+  color: 'var(--ink)',
+  background: 'var(--fond-champ, rgba(0,0,0,.22))',
+  fontFamily: 'inherit',
+  width: '100%',
 }
 
 /* Changement de type de cours — demande client du 2026-11-08 : « quand un étudiant a complètement
@@ -47,8 +64,21 @@ export function ChangerTypeCoursModale({
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [resultat, setResultat] = useState<Resultat | null>(null)
+  const [cohortId, setCohortId] = useState('')
+  const [cohortClassId, setCohortClassId] = useState('')
 
   const cible: TypeCours = typeActuel === 'collectif' ? 'individuel' : 'collectif'
+
+  /* Vagues et classes chargées en permanence, pas seulement à l'ouverture : les deux crochets
+     mettent en cache et l'écran les a souvent déjà demandées ailleurs. */
+  const { cohortes, loading: chargementCohortes } = useCohortes()
+  const { classes, loading: chargementClasses } = useCohortClasses(cohortId || null)
+  const { creneaux: creneauxClasses } = useCreneauxClasses()
+
+  /* La classe n'est exigée que si la vague en propose : une vague toute neuve n'en a parfois
+     aucune, et il serait absurde de bloquer le basculement pour un choix qui n'existe pas. */
+  const classeExigee = Boolean(cohortId) && !chargementClasses && classes.length > 0
+  const destinationChoisie = cible !== 'collectif' || (Boolean(cohortId) && (!classeExigee || Boolean(cohortClassId)))
   const pasCommence = heuresConsommees === 0
   const termine = heuresForfait != null && heuresForfait > 0 && heuresConsommees >= heuresForfait
   const possible = pasCommence || termine
@@ -59,7 +89,11 @@ export function ChangerTypeCoursModale({
     const reponse = await fetch('/api/admin/changer-type-cours', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await jetonAcces()}` },
-      body: JSON.stringify({ studentId, cible }),
+      body: JSON.stringify({
+        studentId,
+        cible,
+        ...(cible === 'collectif' ? { cohortId, cohortClassId: cohortClassId || null } : {}),
+      }),
     })
     const corps = await reponse.json().catch(() => null)
     setEnCours(false)
@@ -69,6 +103,18 @@ export function ChangerTypeCoursModale({
     }
     setResultat(corps as Resultat)
     onChange()
+
+    /* Même e-mail de bienvenue qu'une affectation faite depuis « Assigner une vague » (modèle
+       3.4) : pour l'élève, c'est exactement le même événement — il entre dans une classe. Ne pas
+       l'envoyer ici aurait créé un angle mort, l'élève rattaché par ce chemin étant le seul à ne
+       rien recevoir. Appel non bloquant, comme à l'affectation. */
+    if (cible === 'collectif') {
+      fetch('/api/admin/email-demarrage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await jetonAcces()}` },
+        body: JSON.stringify({ studentId }),
+      }).catch(() => undefined)
+    }
   }
 
   /* En-tête du dossier, à côté de « Résumer les comptes rendus » — demande client du 2026-11-08,
@@ -103,6 +149,8 @@ export function ChangerTypeCoursModale({
         setOuvert(false)
         setErreur(null)
         setResultat(null)
+        setCohortId('')
+        setCohortClassId('')
       }}
       largeurMax={520}
     >
@@ -142,7 +190,11 @@ export function ChangerTypeCoursModale({
             </ul>
             <MessageInfo>
               {cible === 'collectif'
-                ? 'Il reste à lui assigner une vague et une classe, juste en dessous.'
+                ? resultat.vagueRejointe
+                  ? `Rattaché·e à la vague ${resultat.vagueRejointe.nom}${
+                      resultat.vagueRejointe.classe ? `, classe ${resultat.vagueRejointe.classe}` : ''
+                    } — visible dès maintenant dans Cours collectifs.`
+                  : 'Il reste à lui assigner une vague et une classe, juste en dessous.'
                 : 'Il reste à lui créer un forfait et à lui affecter un professeur, juste en dessous.'}
             </MessageInfo>
             <button
@@ -185,6 +237,65 @@ export function ChangerTypeCoursModale({
               Aucun règlement déjà encaissé n'est modifié — s'il y en a un sur le forfait quitté, il reste à traiter depuis
               l'onglet Paiements.
             </MessageInfo>
+            {/* Vague et classe d'arrivée, demandées ici même — client du 2026-11-30. Avant, la
+                fenêtre détachait puis renvoyait vers « Assigner une vague » : entre les deux
+                gestes l'élève n'appartenait à rien et n'apparaissait nulle part dans Cours
+                collectifs. Le choix se fait donc AVANT de valider, et le rattachement part dans
+                le même appel. */}
+            {cible === 'collectif' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--accent-blue)' }}>
+                  Où va-t-il·elle ?
+                </span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--ink-2)' }}>
+                  Vague
+                  <select
+                    value={cohortId}
+                    onChange={(e) => {
+                      setCohortId(e.target.value)
+                      setCohortClassId('')
+                    }}
+                    disabled={enCours}
+                    style={champStyle}
+                  >
+                    <option value="">{chargementCohortes ? 'Chargement…' : 'Choisir une vague'}</option>
+                    {cohortes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nom}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {cohortId && (
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--ink-2)' }}>
+                    Classe
+                    <select
+                      value={cohortClassId}
+                      onChange={(e) => setCohortClassId(e.target.value)}
+                      disabled={enCours}
+                      style={champStyle}
+                    >
+                      <option value="">
+                        {chargementClasses
+                          ? 'Chargement des classes…'
+                          : classes.length === 0
+                            ? 'Aucune classe dans cette vague'
+                            : 'Choisir une classe'}
+                      </option>
+                      {classes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {LABEL_NIVEAU_CLASSE[c.niveau]}
+                          {c.nom ? ` — ${c.nom}` : ''} · {libelleCreneau(creneauxClasses, c.creneau)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {cohortes.length === 0 && !chargementCohortes && (
+                  <MessageInfo>Aucune vague n’est encore paramétrée — créez-en une depuis Cours collectifs.</MessageInfo>
+                )}
+              </div>
+            )}
             {!possible && (
               <MessageInfo>
                 Possible uniquement avant la première séance, ou une fois le forfait terminé
@@ -207,13 +318,13 @@ export function ChangerTypeCoursModale({
               </button>
               <button
                 onClick={basculer}
-                disabled={enCours || !possible}
+                disabled={enCours || !possible || !destinationChoisie}
                 className="btn-shine"
                 style={{
                   ...boutonPrimaireStyle,
                   flexGrow: 1,
-                  opacity: enCours || !possible ? 0.6 : 1,
-                  cursor: possible ? 'pointer' : 'not-allowed',
+                  opacity: enCours || !possible || !destinationChoisie ? 0.6 : 1,
+                  cursor: possible && destinationChoisie ? 'pointer' : 'not-allowed',
                 }}
               >
                 {enCours ? 'Basculement…' : `Passer en ${titreCible}`}

@@ -17,6 +17,10 @@ interface Corps {
   studentId?: string
   cible?: TypeCours
   motif?: string
+  /* Vague et classe d'arrivée, exigées pour un passage en collectif depuis le 2026-11-30 (voir
+     l'en-tête ci-dessous). Ignorées dans l'autre sens. */
+  cohortId?: string
+  cohortClassId?: string | null
 }
 
 interface ForfaitSolde {
@@ -31,13 +35,21 @@ interface ForfaitSolde {
  * cours, on doit pouvoir changer de type de cours [...] il faut le rendre techniquement possible
  * de faire le basculement sans casser la logique et les mécanismes. »
  *
- * Cette route DÉTACHE, elle ne rattache pas. C'est délibéré : rattacher, c'est choisir une vague
- * et une classe (avec leurs garde-fous de capacité et de changement de promotion, triggers 0071
- * et 0074) ou choisir un forfait, un tarif et un professeur — quatre écrans qui existent déjà et
- * qui savent le faire. Les recopier ici aurait créé un second chemin, condamné à diverger du
- * premier. Une fois le basculement fait, l'élève se retrouve donc exactement dans l'état d'un
- * nouvel élève de son nouveau type, et l'admin enchaîne avec les boutons habituels — « Assigner
- * une vague » ou « Créer un forfait » puis « Affecter un professeur ».
+ * VERS LE COLLECTIF, LA ROUTE RATTACHE AUSSI — demande client du 2026-11-30 : « il faudrait lui
+ * demander sur le pop-up quelle vague et quelle classe, une fois validé, il faudrait que cela
+ * soit pris en compte instantanément dans cours collectif et sur la fiche étudiants ».
+ * Jusque-là elle se contentait de détacher et renvoyait l'admin vers « Assigner une vague » :
+ * entre les deux gestes, l'élève n'était nulle part, invisible dans Cours collectifs.
+ *
+ * L'INSCRIPTION EST POSÉE EN PREMIER, avant la moindre annulation. L'ordre n'est pas indifférent :
+ * la capacité d'une classe (7 élèves, trigger 0074) ne se vérifie qu'à l'écriture, et refuser le
+ * rattachement APRÈS avoir annulé les séances individuelles — suppressions d'événements Google
+ * comprises, irréversibles — laisserait l'élève sans rien. Dans l'ordre retenu, un refus de la
+ * base arrête tout avant le premier dégât.
+ *
+ * VERS L'INDIVIDUEL, elle détache toujours sans rattacher : choisir un forfait, un tarif et un
+ * professeur demande trois écrans qui existent déjà et portent leurs propres garde-fous. Les
+ * recopier ici créerait un second chemin, condamné à diverger du premier.
  *
  * Ce que la route prend en charge, parce que l'oublier CASSERAIT quelque chose :
  *   — les séances à venir, qui sinon resteraient debout dans l'agenda Google de tout le monde ;
@@ -112,6 +124,52 @@ export default async function handler(request: Request): Promise<Response> {
         },
         { status: 409 },
       )
+    }
+
+    /* Rattachement À LA VAGUE AVANT TOUT — voir l'en-tête : c'est l'étape qui peut légitimement
+       être refusée (classe pleine), et elle doit l'être tant que rien d'irréversible n'a été
+       fait. La vague et la classe sont relues en base plutôt que crues sur parole : le corps de
+       la requête vient d'un navigateur, et rien n'y garantit qu'elles appartiennent bien à
+       l'établissement de l'admin. */
+    let vagueRejointe: { nom: string; classe: string | null } | null = null
+    if (cible === 'collectif') {
+      if (!body.cohortId) {
+        return Response.json({ error: 'Choisissez la vague d’arrivée.' }, { status: 400 })
+      }
+      const { data: vague } = await serviceClient
+        .from('cohorts')
+        .select('id, nom, etablissement_id')
+        .eq('id', body.cohortId)
+        .maybeSingle()
+      if (!vague || vague.etablissement_id !== etablissementId) {
+        return Response.json({ error: 'Vague introuvable.' }, { status: 404 })
+      }
+
+      let nomClasse: string | null = null
+      if (body.cohortClassId) {
+        const { data: classe } = await serviceClient
+          .from('cohort_classes')
+          .select('id, nom, niveau, cohort_id')
+          .eq('id', body.cohortClassId)
+          .maybeSingle()
+        if (!classe || classe.cohort_id !== vague.id) {
+          return Response.json({ error: 'Cette classe n’appartient pas à la vague choisie.' }, { status: 400 })
+        }
+        nomClasse = classe.nom || classe.niveau
+      }
+
+      /* Le message d'un trigger (capacité de la classe, 0074) est déjà rédigé pour l'admin :
+         on le lui rend tel quel, comme le fait l'écran « Assigner une vague ». */
+      const { error: erreurInscription } = await serviceClient.from('cohort_enrollments').insert({
+        etablissement_id: etablissementId,
+        student_id: eleve.id,
+        cohort_id: vague.id,
+        cohort_class_id: body.cohortClassId || null,
+      })
+      if (erreurInscription) {
+        return Response.json({ error: erreurInscription.message }, { status: 409 })
+      }
+      vagueRejointe = { nom: vague.nom, classe: nomClasse }
     }
 
     const maintenantIso = new Date().toISOString()
@@ -197,6 +255,7 @@ export default async function handler(request: Request): Promise<Response> {
       inscriptionsRetirees,
       forfaitsSoldes,
       forfaitsSupprimes,
+      vagueRejointe,
     })
   } catch (error) {
     if (error instanceof AdminAuthError) {

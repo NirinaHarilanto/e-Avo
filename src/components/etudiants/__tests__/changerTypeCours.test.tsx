@@ -17,6 +17,21 @@ vi.mock('../../../hooks/useNiveauxEtudiant', () => ({
 vi.mock('../../../context/ProfileContext', () => ({
   useProfileContext: () => ({ profile: { id: 'admin-1', role: 'admin_etablissement' }, session: { access_token: 'jeton' } }),
 }))
+/* Vague et classe d'arrivée (2026-11-30) : la fenêtre les demande désormais elle-même, elle
+   charge donc ces trois listes. Une seule vague et une seule classe suffisent à éprouver la
+   règle — ce qui est testé, c'est qu'on ne peut pas valider sans les avoir choisies. */
+vi.mock('../../../hooks/useCohortes', () => ({
+  useCohortes: () => ({ cohortes: [{ id: 'vague-1', nom: 'Novembre' }], loading: false }),
+}))
+vi.mock('../../../hooks/useCohortClasses', () => ({
+  useCohortClasses: (cohortId: string | null) => ({
+    classes: cohortId ? [{ id: 'classe-1', niveau: 'intermediate', nom: 'CLASSE 1', creneau: 'matin' }] : [],
+    loading: false,
+  }),
+}))
+vi.mock('../../../hooks/useCreneauxClasses', () => ({
+  useCreneauxClasses: () => ({ creneaux: [{ cle: 'matin', libelle: 'Matin' }] }),
+}))
 
 const { ChangerTypeCoursModale } = await import('../ChangerTypeCoursModale')
 const { DossierEtudiantVue } = await import('../DossierEtudiantVue')
@@ -41,7 +56,16 @@ beforeEach(() => {
     vi.fn(
       async () =>
         new Response(
-          JSON.stringify({ ok: true, typeAvant: 'individuel', typeApres: 'collectif', seancesAnnulees: 2, inscriptionsRetirees: 0, forfaitsSoldes: [], forfaitsSupprimes: 1 }),
+          JSON.stringify({
+            ok: true,
+            typeAvant: 'individuel',
+            typeApres: 'collectif',
+            seancesAnnulees: 2,
+            inscriptionsRetirees: 0,
+            forfaitsSoldes: [],
+            forfaitsSupprimes: 1,
+            vagueRejointe: { nom: 'Novembre', classe: 'CLASSE 1' },
+          }),
           { status: 200 },
         ),
     ),
@@ -52,10 +76,18 @@ beforeEach(() => {
    cours collectif n'est actif que lorsque les conditions de changement de type sont remplies ».
    La règle se lit donc dans la fenêtre, où il y a la place de l'expliquer — un bouton grisé dans
    un en-tête n'explique rien. */
+function confirmer() {
+  return screen.getByText(/^Passer en cours/) as HTMLButtonElement
+}
+
+/* Choisit vague puis classe. Depuis le 2026-11-30, un passage en collectif ne peut plus être
+   validé sans elles : tous les tests qui visent le collectif doivent donc en passer par là. */
+function choisirDestination() {
+  fireEvent.change(screen.getByLabelText('Vague'), { target: { value: 'vague-1' } })
+  fireEvent.change(screen.getByLabelText('Classe'), { target: { value: 'classe-1' } })
+}
+
 describe('ChangerTypeCoursModale — la règle', () => {
-  function confirmer() {
-    return screen.getByText(/^Passer en cours/) as HTMLButtonElement
-  }
 
   it('ouvre toujours la fenêtre, même au milieu d’un forfait', () => {
     monter({ heuresConsommees: 6, heuresForfait: 20 })
@@ -65,12 +97,14 @@ describe('ChangerTypeCoursModale — la règle', () => {
   it('autorise le basculement quand aucune heure n’a été suivie', () => {
     monter({ heuresConsommees: 0 })
     fireEvent.click(screen.getByText('Changer de type de cours'))
+    choisirDestination()
     expect(confirmer().disabled).toBe(false)
   })
 
   it('autorise le basculement quand le forfait est entièrement consommé', () => {
     monter({ heuresConsommees: 20, heuresForfait: 20 })
     fireEvent.click(screen.getByText('Changer de type de cours'))
+    choisirDestination()
     expect(confirmer().disabled).toBe(false)
   })
 
@@ -86,6 +120,7 @@ describe('ChangerTypeCoursModale — la règle', () => {
   it('autorise le basculement d’un élève sans aucun forfait connu', () => {
     monter({ heuresConsommees: 0, heuresForfait: null })
     fireEvent.click(screen.getByText('Changer de type de cours'))
+    choisirDestination()
     expect(confirmer().disabled).toBe(false)
   })
 })
@@ -114,16 +149,65 @@ describe('ChangerTypeCoursModale — le basculement', () => {
     expect(JSON.parse((appel[1] as RequestInit).body as string)).toEqual({ studentId: 'eleve-1', cible: 'individuel' })
   })
 
-  it('récapitule ce qui a bougé, et ce qu’il reste à faire', async () => {
+  it('récapitule ce qui a bougé, et où l’élève a atterri', async () => {
     monter()
     fireEvent.click(screen.getByText('Changer de type de cours'))
+    choisirDestination()
     fireEvent.click(screen.getByText('Passer en cours collectif'))
 
     await waitFor(() => expect(screen.getByText(/passe en cours collectif/)).toBeTruthy())
     expect(screen.getByText(/2 séances à venir annulées/)).toBeTruthy()
     expect(screen.getByText(/1 forfait jamais entamé supprimé/)).toBeTruthy()
-    // La route détache sans rattacher : l'écran doit le dire, sinon l'élève reste en suspens.
-    expect(screen.getByText(/assigner une vague et une classe/)).toBeTruthy()
+    /* Le rattachement se fait désormais dans le même geste (2026-11-30) : l'écran NOMME la vague
+       et la classe au lieu de réclamer une affectation à faire ensuite. */
+    expect(screen.getByText(/Rattaché·e à la vague Novembre, classe CLASSE 1/)).toBeTruthy()
+    expect(screen.queryByText(/reste à lui assigner une vague/)).toBeNull()
+  })
+
+  /* Demande client du 2026-11-30 : « il faudrait lui demander sur le pop-up quelle vague et
+     quelle classe, une fois validé, il faudrait que cela soit pris en compte instantanément ».
+     Ces trois tests gardent la moitié coûteuse à perdre : sans destination, on ne valide pas —
+     sinon l'élève se retrouve détaché de l'individuel et rattaché à rien, invisible partout. */
+  it('refuse de valider tant que la vague n’est pas choisie', () => {
+    monter()
+    fireEvent.click(screen.getByText('Changer de type de cours'))
+
+    expect(confirmer().disabled).toBe(true)
+  })
+
+  it('refuse encore tant que la classe de cette vague n’est pas choisie', () => {
+    monter()
+    fireEvent.click(screen.getByText('Changer de type de cours'))
+    fireEvent.change(screen.getByLabelText('Vague'), { target: { value: 'vague-1' } })
+
+    expect(confirmer().disabled).toBe(true)
+  })
+
+  it('transmet la destination au serveur, dans le même appel que la bascule', async () => {
+    monter()
+    fireEvent.click(screen.getByText('Changer de type de cours'))
+    choisirDestination()
+    fireEvent.click(screen.getByText('Passer en cours collectif'))
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    const appel = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(appel[0]).toBe('/api/admin/changer-type-cours')
+    expect(JSON.parse((appel[1] as RequestInit).body as string)).toEqual({
+      studentId: 'eleve-1',
+      cible: 'collectif',
+      cohortId: 'vague-1',
+      cohortClassId: 'classe-1',
+    })
+  })
+
+  /* L'autre sens ne demande rien : choisir un forfait, un tarif et un professeur passe par des
+     écrans qui existent déjà et portent leurs propres garde-fous. */
+  it('ne demande aucune destination pour un retour en individuel', () => {
+    monter({ typeActuel: 'collectif' })
+    fireEvent.click(screen.getByText('Changer de type de cours'))
+
+    expect(screen.queryByLabelText('Vague')).toBeNull()
+    expect(confirmer().disabled).toBe(false)
   })
 
   it('affiche le refus du serveur plutôt qu’un message générique', async () => {
@@ -133,6 +217,7 @@ describe('ChangerTypeCoursModale — le basculement', () => {
     )
     monter()
     fireEvent.click(screen.getByText('Changer de type de cours'))
+    choisirDestination()
     fireEvent.click(screen.getByText('Passer en cours collectif'))
 
     await waitFor(() => expect(screen.getByText(/déjà suivi 6 h sur 20 h/)).toBeTruthy())
