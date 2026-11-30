@@ -44,6 +44,7 @@ function ouvrirReservationCollectif() {
       prochaineVagueCourte="1er décembre"
       etablissementSlug="hari-online-course"
       etablissementNom="Hari Online Club"
+      dossierAssets="/etablissements/hari-online-course"
       accent={deriveAccent('#6d3bd1')}
     />,
   )

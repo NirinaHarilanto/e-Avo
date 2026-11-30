@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { BandeReferences } from './BandeReferences'
 import { FlecheBouton, IcoHX } from './IconesHX'
 import { AVIS_PROFESSEURS, AvatarsProfesseurs, CarteAvis, ChiffresCles } from './PreuveSociale'
 
@@ -184,6 +185,12 @@ export function PageEquipe({ dossierAssets }: { dossierAssets: string }) {
           </div>
         </div>
       </section>
+
+      {/* Même bande de références que sur À propos — demande client du 2026-11-30 : « reprends
+          tout ce qui est entouré en rouge et mets-les également dans les sections Cours & tarifs
+          et Équipe ». Un seul composant partagé, pas une copie : les six logos et leur titre
+          doivent rester identiques d'une page à l'autre. */}
+      <BandeReferences dossierAssets={dossierAssets} />
     </>
   )
 }

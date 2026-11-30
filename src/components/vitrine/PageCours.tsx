@@ -3,6 +3,7 @@ import type { AccentPalette } from '../../lib/accent'
 import type { Database, TypeProgrammeProspect } from '../../types/database.types'
 import { ReserverAppel } from '../prospects/ReserverAppel'
 import { TestPositionnement } from '../prospects/TestPositionnement'
+import { BandeReferences } from './BandeReferences'
 import { IcoHX, type NomIcoHX } from './IconesHX'
 import { MOIS_CYCLE_COLLECTIF, totalCycleCollectif } from '../../lib/paiementCollectif'
 
@@ -144,6 +145,7 @@ export function PageCours({
   prochaineVagueCourte,
   etablissementSlug,
   etablissementNom,
+  dossierAssets,
   accent,
   typeOuvertInitial,
 }: {
@@ -152,6 +154,9 @@ export function PageCours({
   prochaineVagueCourte: string | null
   etablissementSlug: string
   etablissementNom: string
+  /* Dossier des visuels de l'établissement, comme sur les autres pages de la vitrine : seule la
+     bande de références s'en sert ici. */
+  dossierAssets: string
   accent: AccentPalette
   typeOuvertInitial?: TypeProgrammeProspect | null
 }) {
@@ -287,6 +292,12 @@ export function PageCours({
           </div>
         </div>
       </section>
+
+      {/* Même bande de références que sur À propos — demande client du 2026-11-30 : « reprends
+          tout ce qui est entouré en rouge et mets-les également dans les sections Cours & tarifs
+          et Équipe ». Un seul composant partagé, pas une copie : les six logos et leur titre
+          doivent rester identiques d'une page à l'autre. */}
+      <BandeReferences dossierAssets={dossierAssets} />
 
       {ouvert && (
         <FenetreFormule

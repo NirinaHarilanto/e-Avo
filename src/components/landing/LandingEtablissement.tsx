@@ -197,6 +197,7 @@ export function LandingEtablissement() {
           prochaineVagueCourte={prochaineVagueCourte}
           etablissementSlug={etablissement.slug}
           etablissementNom={etablissement.nom}
+          dossierAssets={dossierAssets}
           accent={accent}
           typeOuvertInitial={formuleAOuvrir}
         />
