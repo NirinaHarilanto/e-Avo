@@ -50,7 +50,10 @@ const HAUTEUR_HEURE = 54
    estimation sur un grand écran ne l'aurait suggéré. */
 const HAUTEUR_HEURE_MIN = 30
 const LARGEUR_GOUTTIERE = 54
-const PAS_MINUTES = 15
+/* 60 et non 15 : on se cale sur ce que la grille DESSINE, des bandes d'une heure (voir
+   `minutesDuCreneauClique`). Un pas plus fin ne correspondait à aucun repère visible, et rendait
+   l'heure proposée impossible à viser. */
+const PAS_MINUTES = 60
 
 /* Une demande d'appel dure 15 minutes : à l'échelle de la grille, sa pastille ferait 12 px de
    haut et son libellé serait tronqué au point d'être illisible. On lui impose donc une hauteur

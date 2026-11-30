@@ -202,6 +202,8 @@ export function minutesDuCreneauClique(params: {
   hauteurColonne: number
   /* Plage horaire affichée par la grille. */
   plage: { debut: number; fin: number }
+  /* Taille du créneau sur lequel on se cale. Doit valoir ce que la grille DESSINE : elle ne
+     trace que des lignes d'heure, donc 60. */
   pasMinutes: number
 }): number {
   const { offsetY, hauteurColonne, plage, pasMinutes } = params
@@ -210,7 +212,16 @@ export function minutesDuCreneauClique(params: {
   // diviser par zéro.
   const ratio = hauteurColonne > 0 ? offsetY / hauteurColonne : 0
   const minutes = plage.debut * 60 + ratio * minutesAffichees
-  const arrondi = Math.round(minutes / pasMinutes) * pasMinutes
+  /* PLANCHER et non arrondi au plus proche — signalé par le client le 2026-11-30 : « quand
+     l'utilisateur clique sur un créneau de 19h, le créneau proposé est de 19h15 au lieu de 19h
+     précis ».
+     L'arrondi au plus proche rendait le résultat impossible à viser : la grille ne trace que des
+     lignes d'HEURE, rien n'y marque 19h15 ni 19h30, et pourtant un clic au milieu de la bande
+     « 19h » ressortait à 19h30, un clic un peu sous le trait à 19h15. L'utilisateur ne pouvait
+     pas prédire ce qu'il allait obtenir, et sur l'écran de planification d'un appel diagnostic
+     l'heure proposée n'est même pas corrigeable : il fallait recliquer jusqu'à tomber juste.
+     En calant sur le DÉBUT de la bande cliquée, on rend exactement ce que l'œil désigne. */
+  const arrondi = Math.floor(minutes / pasMinutes) * pasMinutes
   // Un clic sur le bord haut ou bas ne doit pas sortir de la journée affichée.
   return Math.min(Math.max(arrondi, plage.debut * 60), plage.fin * 60)
 }

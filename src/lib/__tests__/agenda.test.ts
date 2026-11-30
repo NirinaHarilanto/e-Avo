@@ -241,13 +241,39 @@ describe('minutesDuCreneauClique', () => {
     }
   })
 
-  it('arrondit au quart d’heure le plus proche', () => {
-    // 18 h 07 → 18 h 00 ; 18 h 08 → 18 h 15.
+  /* Signalé par le client le 2026-11-30 : « quand l'utilisateur clique sur un créneau de 19h, le
+     créneau proposé est de 19h15 au lieu de 19h précis ». L'arrondi au plus proche rendait
+     l'heure impossible à viser — la grille ne trace que des lignes d'HEURE, rien n'y marque 19h15
+     ni 19h30. On se cale désormais sur le DÉBUT de la bande cliquée. */
+  it('rend l’heure de la bande cliquée, où qu’on clique dedans', () => {
     const minutesDepuisHaut = (m: number) => ((m - plage.debut * 60) / 60) * HAUTEUR_HEURE
     const auPoint = (m: number) =>
-      minutesDuCreneauClique({ offsetY: minutesDepuisHaut(m), hauteurColonne: hauteurLogique, plage, pasMinutes: 15 })
-    expect(auPoint(18 * 60 + 7)).toBe(18 * 60)
-    expect(auPoint(18 * 60 + 8)).toBe(18 * 60 + 15)
+      minutesDuCreneauClique({ offsetY: minutesDepuisHaut(m), hauteurColonne: hauteurLogique, plage, pasMinutes: 60 })
+
+    // Le cas signalé : n'importe où dans la bande « 19 h », on obtient 19 h précises.
+    expect(auPoint(19 * 60)).toBe(19 * 60)
+    expect(auPoint(19 * 60 + 1)).toBe(19 * 60)
+    expect(auPoint(19 * 60 + 14)).toBe(19 * 60)
+    expect(auPoint(19 * 60 + 30)).toBe(19 * 60)
+    expect(auPoint(19 * 60 + 59)).toBe(19 * 60)
+    // Et la bande suivante commence bien à 20 h, sans déborder vers le haut.
+    expect(auPoint(20 * 60)).toBe(20 * 60)
+  })
+
+  /* Le plancher ne doit JAMAIS renvoyer la bande du dessous : c'est ce que faisait l'arrondi au
+     plus proche, qui remontait un clic à 19h40 vers 20h. */
+  it('ne renvoie jamais l’heure suivante pour un clic en bas de bande', () => {
+    const minutesDepuisHaut = (m: number) => ((m - plage.debut * 60) / 60) * HAUTEUR_HEURE
+    for (const minute of [40, 45, 50, 58]) {
+      expect(
+        minutesDuCreneauClique({
+          offsetY: minutesDepuisHaut(19 * 60 + minute),
+          hauteurColonne: hauteurLogique,
+          plage,
+          pasMinutes: 60,
+        }),
+      ).toBe(19 * 60)
+    }
   })
 
   it('ne sort jamais de la plage affichée', () => {
