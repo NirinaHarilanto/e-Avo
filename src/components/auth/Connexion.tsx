@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useProfileContext } from '../../context/ProfileContext'
+import { supabase } from '../../lib/supabaseClient'
 import { ChampMotDePasse } from '../shared/ChampMotDePasse'
 import { useFondVitrine } from '../vitrine/animations'
 import { FlecheBouton } from '../vitrine/IconesHX'
@@ -9,6 +10,40 @@ import { AVIS_CONNEXION, AvatarsProfesseurs, CarteAvis, ChiffresCles } from '../
 type Etape = 'email' | 'inconnu' | 'sans_mot_de_passe' | 'lien_envoye' | 'mot_de_passe'
 
 const EMAIL_VALIDE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/* Première étape de la connexion : l'adresse est-elle inconnue, prête, ou sans mot de passe
+   encore défini ?
+ *
+ * EN DIRECT SUR LA BASE, et plus par une fonction Vercel — signalé par le client le 2026-11-30 :
+ * « au moment de l'authentification, l'accès se fait après quelques minutes ». La route
+ * `/api/auth/verifier-email` ne faisait que lire une colonne, mais elle était en POST (jamais
+ * mise en cache) et rarement appelée, donc presque toujours réveillée à froid : mesuré jusqu'à
+ * 25 s, pour la toute première chose que fait quelqu'un qui se connecte. Un appel voisin
+ * (`/api/vitrine/contact`) montre le même écart, 2,34 s à froid contre 0,08 s juste après.
+ * Le RPC (0176) répond, lui, en 150 à 350 ms.
+ *
+ * REPLI SUR L'ANCIENNE ROUTE tant que la migration n'est pas passée : dans ce projet, le code
+ * part en production avant que le client n'applique les migrations à la main. Sans ce repli,
+ * déployer aurait cassé la connexion de tout le monde jusqu'à ce qu'il le fasse. */
+async function statutDeLAdresse(adresse: string): Promise<{ statut?: string; error?: string }> {
+  const { data, error } = await supabase.rpc('statut_connexion_email', { p_email: adresse })
+
+  if (!error && typeof data === 'string') {
+    if (data === 'invalide') return { error: 'Adresse e-mail invalide.' }
+    if (data === 'trop_de_tentatives') {
+      return { error: 'Trop de tentatives pour cette adresse. Réessayez dans un moment.' }
+    }
+    return { statut: data }
+  }
+
+  return fetch('/api/auth/verifier-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: adresse }),
+  })
+    .then((r) => r.json())
+    .catch(() => ({ error: 'Vérification impossible. Réessayez dans un instant.' }))
+}
 
 /* Connexion, d'après hoc-connexion.html : panneau violet à gauche, formulaire sur fond blanc
    lavande à droite.
@@ -110,13 +145,7 @@ export function Connexion() {
     }
     setEnvoi(true)
     setErreur(null)
-    const { statut, error } = await fetch('/api/auth/verifier-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: adresse }),
-    })
-      .then((r) => r.json())
-      .catch(() => ({ error: 'Vérification impossible. Réessayez dans un instant.' }))
+    const { statut, error } = await statutDeLAdresse(adresse)
     setEnvoi(false)
 
     if (error) {

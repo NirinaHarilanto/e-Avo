@@ -2527,6 +2527,13 @@ export interface Database {
         Args: Record<string, never>
         Returns: boolean
       }
+      /* Première étape de l'écran de connexion, appelée sans compte (0176) — remplace la route
+         Vercel du même nom, dont le démarrage à froid coûtait plusieurs secondes.
+         Rend 'inconnu', 'pret', 'sans_mot_de_passe', 'invalide' ou 'trop_de_tentatives'. */
+      statut_connexion_email: {
+        Args: { p_email: string }
+        Returns: string
+      }
       numero_prochain_recu: {
         Args: { p_payment_id: string }
         Returns: string
