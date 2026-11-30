@@ -17,6 +17,7 @@ import {
   formaterMinutes,
   totalHeuresCumulees as calculerTotalHeuresCumulees,
   heuresRestantes as calculerHeuresRestantes,
+  mesurerParcoursAffiche,
 } from '../../lib/heures'
 import { RecapitulatifDiagnostic } from '../prospects/FormulaireDiagnosticCall'
 import type { Database } from '../../types/database.types'
@@ -878,9 +879,15 @@ export function DossierEtudiantVue({
      (liste Étudiants et écran Heures & forfaits), api/_lib/finDeForfait.ts (relances et jalons),
      FicheCandidatCollectifModale — seule cette fiche lisait encore le cumul de toute sa vie de
      dossier. Sans classe (vague legacy, affectation en attente), on retombe sur l'ancien calcul. */
-  const porteeClasse = heuresConsommeesClasse !== null
-  const heuresAffichees = heuresConsommeesClasse ?? heuresConsommees
-  const totalHeuresAffiche = porteeClasse ? (cohorte?.heures_forfait ?? forfait?.total_heures ?? 0) : totalHeuresCumulees
+  const mesure = mesurerParcoursAffiche({
+    packages,
+    heuresForfaitVague: cohorte?.heures_forfait ?? null,
+    heuresConsommees,
+    heuresConsommeesClasse,
+  })
+  const porteeClasse = mesure.porteeClasse
+  const heuresAffichees = mesure.consommees
+  const totalHeuresAffiche = mesure.total
   const heuresRestantesAffichees = porteeClasse ? Math.max(0, totalHeuresAffiche - heuresAffichees) : heuresRestantes
   const [editionForfaitOuverte, setEditionForfaitOuverte] = useState(false)
   const [planificationOuverte, setPlanificationOuverte] = useState(false)

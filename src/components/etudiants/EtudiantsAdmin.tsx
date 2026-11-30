@@ -25,7 +25,7 @@ import { useProfileContext } from '../../context/ProfileContext'
 import { PanneauInformationsDuo, informationsPersonnellesCompletes } from '../shared/InformationsPersonnelles'
 import { SupprimerCompte } from '../shared/SupprimerCompte'
 import { SyntheseComptesRendus } from '../shared/SyntheseComptesRendus'
-import { heuresRestantes as calculerHeuresRestantes, totalHeuresCumulees } from '../../lib/heures'
+import { heuresRestantes as calculerHeuresRestantes, mesurerParcoursAffiche, totalHeuresCumulees } from '../../lib/heures'
 import { MettreEnPauseCompte } from './MettreEnPauseCompte'
 import { PanneauRelances } from '../shared/Relances'
 import { EnquetesParcoursAffichage } from '../shared/EnquetesParcoursAffichage'
@@ -311,6 +311,14 @@ function DossierPanel({
   const forfait = dossier.packages[0] ?? null
   const { etudiant } = dossier
   const heuresRestantes = calculerHeuresRestantes(dossier.packages, dossier.heuresConsommees)
+  /* Les heures DANS LA PORTÉE de l'élève — classe pour un collectif, dossier entier sinon : la
+     même mesure que celle affichée sur sa fiche, et que celle dont le serveur se sert. */
+  const parcoursAffiche = mesurerParcoursAffiche({
+    packages: dossier.packages,
+    heuresForfaitVague: dossier.cohorte?.heures_forfait ?? null,
+    heuresConsommees: dossier.heuresConsommees,
+    heuresConsommeesClasse: dossier.heuresConsommeesClasse,
+  })
   /* Dossier incomplet en toutes lettres dans l'en-tête de la fiche (déplacé depuis la carte de
      la liste le 2026-10-11, capture client) : même source que ce que calculait la liste pour
      chaque bloc, mais ici sur le binôme réel du dossier ouvert. */
@@ -463,14 +471,20 @@ function DossierPanel({
          Le type actuel se lit à la vague, jamais à une colonne de `profiles` (convention de
          toute l'application depuis 0027). Les deux compteurs passés ici sont ceux que l'onglet
          Programme affiche déjà juste en dessous : le bouton ne doit pas s'ouvrir sur une règle
-         que l'écran contredit. Le serveur revérifie de toute façon, sur sa propre mesure. */
+         que l'écran contredit. Le serveur revérifie de toute façon, sur sa propre mesure.
+
+         DANS LA PORTÉE DE L'ÉLÈVE, et c'est là que ça s'était cassé (client du 2026-11-30,
+         capture à l'appui) : ce panneau lisait le cumul de TOUT le dossier, là où la fiche
+         juste à côté affiche les heures de la CLASSE. Une élève à 0 h dans sa classe se voyait
+         refuser la bascule au motif de 32 h suivies dans deux classes qu'elle avait quittées —
+         et le serveur, lui, l'aurait acceptée, puisqu'il mesure bien dans la classe. */
       panneauChangementType={
         <ChangerTypeCoursModale
           studentId={etudiant.id}
           nomEleve={`${etudiant.prenom} ${etudiant.nom}`}
           typeActuel={dossier.cohorte ? 'collectif' : 'individuel'}
-          heuresConsommees={dossier.heuresConsommees}
-          heuresForfait={totalHeuresCumulees(dossier.packages) || null}
+          heuresConsommees={parcoursAffiche.consommees}
+          heuresForfait={parcoursAffiche.total || null}
           onChange={() => {
             recharger()
             rechargerParcours()

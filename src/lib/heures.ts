@@ -44,3 +44,51 @@ export function heuresRestantes(packages: { total_heures: number }[], heuresCons
 export function forfaitEntierementConsomme(heuresConsommees: number, heuresForfait: number | null): boolean {
   return heuresForfait != null && heuresForfait > 0 && heuresConsommees >= heuresForfait
 }
+
+/** Les deux chiffres du parcours d'un élève, DANS LA PORTÉE QUI LE CONCERNE. */
+export interface ParcoursMesure {
+  /** Heures suivies : dans la classe pour un collectif, sur tout le dossier sinon. */
+  consommees: number
+  /** Heures dues : le forfait de la vague pour un collectif, le cumul des forfaits sinon. */
+  total: number
+  /** Vrai quand la mesure est celle de la classe. */
+  porteeClasse: boolean
+}
+
+/* La portée du compteur d'heures, en UN seul endroit — règle de 0146 (demande client du
+   2026-10-30 : « quand un étudiant est déplacé dans une autre classe, son compteur d'heures
+   suivies repart de 0 »).
+ *
+ * Un élève collectif ne lit NI le compteur global NI le cumul de ses forfaits : les deux
+ * additionnent les classes qu'il a quittées. Il se mesure dans sa classe, sur le forfait de sa
+ * vague. Un élève individuel ou DUO, lui, additionne bien tous ses forfaits : une prolongation
+ * s'ajoute à un total déjà entamé.
+ *
+ * Posée ici parce qu'elle était déjà recopiée dans quatre écrans, et qu'un cinquième l'avait
+ * manquée : le pop-up « Changer de type de cours » lisait le cumul global et refusait la bascule
+ * d'une élève à 0 h dans sa classe, sous prétexte de 32 h suivies dans les deux classes
+ * précédentes (signalé par le client le 2026-11-30, capture à l'appui). Deux écrans affichant
+ * deux chiffres pour le même élève, c'est toujours l'un des deux qui a tort. */
+export function mesurerParcoursAffiche(params: {
+  packages: { total_heures: number }[]
+  /** Forfait de la vague en cours, quand l'élève en suit une. */
+  heuresForfaitVague?: number | null
+  heuresConsommees: number
+  /** `null` hors parcours collectif, ou tant qu'aucune classe n'est affectée. */
+  heuresConsommeesClasse: number | null
+}): ParcoursMesure {
+  const porteeClasse = params.heuresConsommeesClasse !== null
+  if (!porteeClasse) {
+    return { consommees: params.heuresConsommees, total: totalHeuresCumulees(params.packages), porteeClasse: false }
+  }
+  /* Repli sur le premier forfait quand la vague n'annonce pas le sien : c'est celui que le
+     trigger d'inscription (0071) a posé pour cette classe. */
+  return {
+    /* `?? heuresConsommees` et non `?? 0` : zéro est une valeur LÉGITIME de la portée classe
+       (un élève qui vient d'y entrer), que le coalescing laisse passer telle quelle. Ce repli ne
+       sert qu'à un appelant qui n'aurait pas renseigné le champ du tout. */
+    consommees: params.heuresConsommeesClasse ?? params.heuresConsommees,
+    total: params.heuresForfaitVague ?? params.packages[0]?.total_heures ?? 0,
+    porteeClasse: true,
+  }
+}

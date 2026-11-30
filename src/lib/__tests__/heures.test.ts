@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { formaterHeures, formaterMinutes, totalHeuresCumulees, heuresRestantes, forfaitEntierementConsomme } from '../heures'
+import {
+  formaterHeures,
+  formaterMinutes,
+  totalHeuresCumulees,
+  heuresRestantes,
+  forfaitEntierementConsomme,
+  mesurerParcoursAffiche,
+} from '../heures'
 
 describe('formaterHeures', () => {
   it('omet les minutes quand elles sont nulles', () => {
@@ -104,5 +111,63 @@ describe('forfaitEntierementConsomme', () => {
     expect(forfaitEntierementConsomme(30, total)).toBe(true)
     expect(heuresRestantes(forfaits, 29)).toBe(1)
     expect(forfaitEntierementConsomme(29, total)).toBe(false)
+  })
+})
+
+/* Incident du 2026-11-30, capture à l'appui : le pop-up « Changer de type de cours » refusait la
+   bascule de Larissa, à 0 h dans sa classe, au motif de « 32h suivies sur 96h » — le cumul de
+   trois classes successives de 32 h, dont deux qu'elle avait quittées. La fiche, juste à côté,
+   affichait bien 0 h. Deux écrans, deux chiffres, et c'est l'admin qui restait bloqué.
+
+   Ces tests gardent la portée, qui est toute la règle : un collectif se mesure DANS SA CLASSE. */
+describe('mesurerParcoursAffiche', () => {
+  const troisForfaitsDe32 = [{ total_heures: 32 }, { total_heures: 32 }, { total_heures: 32 }]
+
+  it('mesure un élève collectif dans sa classe, pas sur tout son dossier', () => {
+    const mesure = mesurerParcoursAffiche({
+      packages: troisForfaitsDe32,
+      heuresForfaitVague: 32,
+      heuresConsommees: 32,
+      heuresConsommeesClasse: 0,
+    })
+
+    expect(mesure).toEqual({ consommees: 0, total: 32, porteeClasse: true })
+    // Et c'est bien ce qui rouvre la bascule : rien n'a commencé dans cette classe.
+    expect(forfaitEntierementConsomme(mesure.consommees, mesure.total)).toBe(false)
+    expect(mesure.consommees).toBe(0)
+  })
+
+  it('additionne tous les forfaits d’un élève individuel, prolongations comprises', () => {
+    expect(
+      mesurerParcoursAffiche({
+        packages: [{ total_heures: 20 }, { total_heures: 10 }],
+        heuresConsommees: 24,
+        heuresConsommeesClasse: null,
+      }),
+    ).toEqual({ consommees: 24, total: 30, porteeClasse: false })
+  })
+
+  /* Une vague qui n'annonce pas son volume : on retombe sur le forfait que le trigger
+     d'inscription a posé pour cette classe, jamais sur le cumul. */
+  it('retombe sur le forfait de la classe quand la vague n’annonce rien', () => {
+    expect(
+      mesurerParcoursAffiche({
+        packages: troisForfaitsDe32,
+        heuresForfaitVague: null,
+        heuresConsommees: 32,
+        heuresConsommeesClasse: 8,
+      }),
+    ).toEqual({ consommees: 8, total: 32, porteeClasse: true })
+  })
+
+  it('reste en portée dossier tant qu’aucune classe n’est affectée', () => {
+    expect(
+      mesurerParcoursAffiche({
+        packages: [{ total_heures: 32 }],
+        heuresForfaitVague: 32,
+        heuresConsommees: 12,
+        heuresConsommeesClasse: null,
+      }).porteeClasse,
+    ).toBe(false)
   })
 })
