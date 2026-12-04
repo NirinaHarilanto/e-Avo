@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
 import { chargerProfilsEtablissement } from '../lib/profilsEtablissement'
 import { LIBELLE_TYPE_PRESTATION } from '../lib/prestationsExternes'
+import { lireToutesLesLignes } from '../lib/requetesParLots'
 import { useCacheRequete } from './useCacheRequete'
 
 type Timesheet = Database['public']['Tables']['timesheets']['Row']
@@ -99,8 +100,14 @@ export function useHeuresDeclarables(teacherId: string | undefined) {
         .eq('type_ecriture', 'credit_professeur')
         .is('teacher_payment_id', null)
         .is('timesheet_id', null),
-      supabase.from('sessions').select('id, debut'),
-      supabase.from('session_enrollments').select('session_id, student_id'),
+      /* Page par page (voir lireToutesLesLignes) : non filtrées, elles étaient tronquées à 1000
+         lignes sur 1337 et 1739 le 2026-12-04. Une séance manquante ici, et c'est une ligne du
+         relevé d'heures du professeur qui perd sa date ou ses élèves — sur le document qui sert
+         à le payer. */
+      lireToutesLesLignes((debut, fin) => supabase.from('sessions').select('id, debut').order('id').range(debut, fin)),
+      lireToutesLesLignes((debut, fin) =>
+        supabase.from('session_enrollments').select('session_id, student_id').order('session_id').order('student_id').range(debut, fin),
+      ),
       chargerProfilsEtablissement(),
     ])
     if ((ecritures ?? []).length === 0) return [] as HeureDeclarable[]

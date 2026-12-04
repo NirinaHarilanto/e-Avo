@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
 import { useCacheRequete } from './useCacheRequete'
 import { inscriptionsVisibles } from '../lib/seances'
+import { lireToutesLesLignes } from '../lib/requetesParLots'
 
 type Session = Database['public']['Tables']['sessions']['Row']
 type SessionEnrollment = Database['public']['Tables']['session_enrollments']['Row']
@@ -30,10 +31,19 @@ export function useSeancesAdmin() {
        les séances de l'établissement sont de toute façon chargées, le volume est le même, et la
        RLS limite déjà ces tables à l'établissement. Les profils sont chargés d'un bloc plutôt
        qu'en deux requêtes (professeurs puis élèves) — ils sont peu nombreux. */
+    /* LUES PAGE PAR PAGE, parce que PostgREST s'arrête à 1000 lignes sans le dire (voir
+       lireToutesLesLignes) : le 2026-12-04, cet écran annonçait « 1000 séances » — le plafond, pas
+       le total, qui était de 1337 — et affichait « Aucun élève inscrit » sur des séances dont la
+       professeure voyait bien les quatre élèves depuis son propre agenda. L'ordre passé à chaque
+       requête est total : il est ce qui rend la pagination fiable. */
     const [{ data: sessions, error: sessionsError }, { data: enrollments }, { data: videos }, { data: profils }] = await Promise.all([
-      supabase.from('sessions').select('*').order('debut', { ascending: false }),
-      supabase.from('session_enrollments').select('*'),
-      supabase.from('video_sessions').select('*'),
+      lireToutesLesLignes((debut, fin) =>
+        supabase.from('sessions').select('*').order('debut', { ascending: false }).order('id').range(debut, fin),
+      ),
+      lireToutesLesLignes((debut, fin) =>
+        supabase.from('session_enrollments').select('*').order('id').range(debut, fin),
+      ),
+      lireToutesLesLignes((debut, fin) => supabase.from('video_sessions').select('*').order('id').range(debut, fin)),
       // Un professeur supprimé disparaît de son propre nom sur la séance — la séance elle-même
       // reste visible, c'est l'historique de l'élève qui la concerne (demande client du
       // 2026-09-23).

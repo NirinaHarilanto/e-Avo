@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
+import { lireToutesLesLignes } from '../lib/requetesParLots'
 import { chargerProfilsEtablissement } from '../lib/profilsEtablissement'
 import { useCacheRequete } from './useCacheRequete'
 import { inscriptionsVisibles } from '../lib/seances'
@@ -70,8 +71,15 @@ export function useCalendrierProfesseur(teacherId: string | undefined) {
       supabase.from('teacher_hours_summary').select('*').eq('teacher_id', teacherId as string).maybeSingle(),
       supabase.from('cohorts').select('*').eq('teacher_id', teacherId as string).order('date_debut', { ascending: false }),
       supabase.from('cohort_enrollments').select('cohort_id, student_id'),
-      supabase.from('session_enrollments').select('*'),
-      supabase.from('video_sessions').select('*'),
+      /* Page par page : ces deux tables ne sont filtrées par rien ici (le tri se fait en mémoire
+         sur les séances du professeur), et PostgREST s'arrête à 1000 lignes sans le dire — 1739
+         inscriptions et 1332 visios existaient le 2026-12-04. Un professeur pouvait donc perdre
+         les inscrits ou le lien visio de ses propres séances, selon l'endroit où tombait la
+         coupure. Voir lireToutesLesLignes. */
+      lireToutesLesLignes((debut, fin) =>
+        supabase.from('session_enrollments').select('*').order('id').range(debut, fin),
+      ),
+      lireToutesLesLignes((debut, fin) => supabase.from('video_sessions').select('*').order('id').range(debut, fin)),
       /* Prestations hors cursus de CE professeur (0131). Filtrée explicitement sur lui, même si
          sa policy la borne déjà : ce hook sert aussi un admin plateforme, qui lit tout. */
       supabase

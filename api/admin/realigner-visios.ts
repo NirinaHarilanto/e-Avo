@@ -1,4 +1,5 @@
 import { requireAdmin, AdminAuthError } from '../_lib/adminAuth.js'
+import { lireToutesLesLignes } from '../../src/lib/requetesParLots.js'
 import {
   creerEvenementVisio,
   domaineVisio,
@@ -226,9 +227,16 @@ export default async function handler(request: Request): Promise<Response> {
        Une séance sans ligne `video_sessions` du tout est traitée de la même façon. */
     /* `organisateur_email` est lu, et pas seulement écrit : c'est lui qui dit quel compte héberge
        la réunion, donc s'il faut la déménager vers l'agenda du professeur (0107). */
-    const { data: visios } = await serviceClient
-      .from('video_sessions')
-      .select('session_id, google_event_id, room_ref, provider, organisateur_email')
+    /* Page par page : PostgREST s'arrête à 1000 lignes sans le dire, et cette table en
+       comptait 1332 le 2026-12-04 (voir lireToutesLesLignes). Une visio absente de cette
+       carte passe pour une séance SANS lien — ici, la plus mauvaise conclusion possible. */
+    const { data: visios } = await lireToutesLesLignes((debut, fin) =>
+      serviceClient
+        .from('video_sessions')
+        .select('session_id, google_event_id, room_ref, provider, organisateur_email')
+        .order('session_id')
+        .range(debut, fin),
+    )
 
     const visioParSeance = new Map((visios ?? []).map((v) => [v.session_id, v]))
 
