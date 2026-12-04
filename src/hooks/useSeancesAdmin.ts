@@ -84,7 +84,12 @@ function assembler(
 
    Le cache de `useCacheRequete` garde chaque fenêtre déjà visitée, et la clé `seances-admin` du
    chargement complet est inchangée. */
-const MARGE_FENETRE_MS = 7 * 24 * 60 * 60 * 1000
+/* Un seul jour de marge de part et d'autre. Elle ne sert qu'à rattraper une séance qui déborde
+   sur le bord de la grille (fuseau, séance de fin de soirée) : changer de semaine change de toute
+   façon la clé de cache et relance une requête, une marge plus large ne fait donc qu'alourdir
+   chaque chargement sans éviter le suivant. Mesuré : 105 séances pour la semaine seule contre 330
+   avec sept jours de marge, soit 160 Ko au lieu de 494. */
+const MARGE_FENETRE_MS = 24 * 60 * 60 * 1000
 
 export function useSeancesAdmin(fenetre?: { debut: Date; fin: Date }) {
   const borneDebut = fenetre ? new Date(fenetre.debut.getTime() - MARGE_FENETRE_MS).toISOString() : null
