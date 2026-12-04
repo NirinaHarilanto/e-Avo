@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
 import { useCacheRequete } from './useCacheRequete'
 import { inscriptionsVisibles } from '../lib/seances'
-import { lireToutesLesLignes } from '../lib/requetesParLots'
+import { lireToutesLesLignes, PAGES_SIMULTANEES, TAILLE_PAGE } from '../lib/requetesParLots'
 
 type Session = Database['public']['Tables']['sessions']['Row']
 type SessionEnrollment = Database['public']['Tables']['session_enrollments']['Row']
@@ -36,14 +36,26 @@ export function useSeancesAdmin() {
        le total, qui était de 1337 — et affichait « Aucun élève inscrit » sur des séances dont la
        professeure voyait bien les quatre élèves depuis son propre agenda. L'ordre passé à chaque
        requête est total : il est ce qui rend la pagination fiable. */
+    /* Les pages de CES trois tables-là partent deux par deux (voir PAGES_SIMULTANEES) : elles
+       dépassent toutes le plafond de 1000, et leurs secondes pages s'attendaient pour rien —
+       2 s de plus par table, mesurées en production le 2026-12-04. */
     const [{ data: sessions, error: sessionsError }, { data: enrollments }, { data: videos }, { data: profils }] = await Promise.all([
-      lireToutesLesLignes((debut, fin) =>
-        supabase.from('sessions').select('*').order('debut', { ascending: false }).order('id').range(debut, fin),
+      lireToutesLesLignes(
+        (debut, fin) =>
+          supabase.from('sessions').select('*').order('debut', { ascending: false }).order('id').range(debut, fin),
+        TAILLE_PAGE,
+        PAGES_SIMULTANEES,
       ),
-      lireToutesLesLignes((debut, fin) =>
-        supabase.from('session_enrollments').select('*').order('id').range(debut, fin),
+      lireToutesLesLignes(
+        (debut, fin) => supabase.from('session_enrollments').select('*').order('id').range(debut, fin),
+        TAILLE_PAGE,
+        PAGES_SIMULTANEES,
       ),
-      lireToutesLesLignes((debut, fin) => supabase.from('video_sessions').select('*').order('id').range(debut, fin)),
+      lireToutesLesLignes(
+        (debut, fin) => supabase.from('video_sessions').select('*').order('id').range(debut, fin),
+        TAILLE_PAGE,
+        PAGES_SIMULTANEES,
+      ),
       // Un professeur supprimé disparaît de son propre nom sur la séance — la séance elle-même
       // reste visible, c'est l'historique de l'élève qui la concerne (demande client du
       // 2026-09-23).
@@ -55,9 +67,18 @@ export function useSeancesAdmin() {
     const videoParSession = new Map((videos ?? []).map((v) => [v.session_id, v]))
     const etudiantParId = profParId
 
+    /* Inscriptions regroupées par séance EN UNE PASSE, au lieu d'un `.filter()` relancé sur les
+       1806 inscriptions pour chacune des 1351 séances — deux millions et demi de comparaisons
+       faites dans le navigateur, à chaque chargement de l'écran, pour un résultat identique. */
+    const inscriptionsParSession = new Map<string, SessionEnrollment[]>()
+    for (const inscription of enrollments ?? []) {
+      const liste = inscriptionsParSession.get(inscription.session_id)
+      if (liste) liste.push(inscription)
+      else inscriptionsParSession.set(inscription.session_id, [inscription])
+    }
+
     return (sessions ?? []).flatMap((session): SeanceAdmin[] => {
-      const inscriptions = (enrollments ?? [])
-        .filter((e) => e.session_id === session.id)
+      const inscriptions = (inscriptionsParSession.get(session.id) ?? [])
         .map((e) => ({ ...e, etudiant: etudiantParId.get(e.student_id) ?? null }))
       const visibles = inscriptionsVisibles(inscriptions)
       if (!visibles) return []

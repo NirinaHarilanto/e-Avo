@@ -82,23 +82,34 @@ describe('mémorisation des identifiants par le navigateur', () => {
     expect(champs[0].readOnly).toBe(true)
   })
 
-  /* Ce champ répété ne doit ni s'entendre, ni s'atteindre au clavier : l'adresse est déjà
-     affichée juste au-dessus, la redire serait une gêne. */
-  it('garde ce champ hors du clavier et des lecteurs d’écran', async () => {
+  /* CE QUI MANQUAIT, et que le client a signalé une seconde fois le 2026-12-04 : le champ
+     existait bien, mais transparent et hors de l'écran. Un gestionnaire de mots de passe écarte
+     justement ces champs-là — un champ invisible est le signe habituel d'un piège à robots.
+     L'écran paraissait donc corrigé sans l'être. */
+  it('affiche réellement ce champ, au lieu de le cacher', async () => {
     await allerAuMotDePasse()
 
     const champ = document.querySelector<HTMLInputElement>('input[autocomplete="username"]')!
-    expect(champ.tabIndex).toBe(-1)
-    expect(champ.getAttribute('aria-hidden')).toBe('true')
-    /* Ni `display: none` ni `visibility: hidden` : un champ retiré de la mise en page est
-       souvent ignoré par les gestionnaires de mots de passe, ce qui annulerait la correction. */
+    expect(champ.getAttribute('aria-hidden')).toBeNull()
+    expect(champ.tabIndex).not.toBe(-1)
     expect(champ.style.display).not.toBe('none')
     expect(champ.style.visibility).not.toBe('hidden')
+    expect(champ.style.opacity).not.toBe('0')
+    expect(champ.style.position).not.toBe('absolute')
   })
 
   it('demande au navigateur de remplir le mot de passe enregistré', async () => {
     await allerAuMotDePasse()
 
     expect(screen.getByLabelText(/Mot de passe/).getAttribute('autocomplete')).toBe('current-password')
+  })
+
+  /* `autocomplete` seul ne suffit pas partout : Firefox et plusieurs gestionnaires apparient le
+     couple à partir des `name`. Leur absence passait inaperçue, rien ne s'affichant jamais. */
+  it('nomme les deux champs, pour les gestionnaires qui se fient au nom', async () => {
+    await allerAuMotDePasse()
+
+    expect(document.querySelector<HTMLInputElement>('input[autocomplete="username"]')!.name).toBe('email')
+    expect(screen.getByLabelText(/Mot de passe/).getAttribute('name')).toBe('password')
   })
 })

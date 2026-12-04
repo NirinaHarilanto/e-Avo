@@ -328,38 +328,46 @@ export function Connexion() {
             {etape === 'mot_de_passe' && (
               <>
                 <h1 className="h-xl">Se connecter</h1>
-                <p style={{ marginTop: -18 }}>{email}</p>
                 <form onSubmit={seConnecterAvecMotDePasse}>
-                  {/* L'adresse, RÉPÉTÉE dans ce formulaire — signalé par le client le
-                      2026-11-23 : « pourquoi il n'y a pas de mémorisation de ses identifiants
-                      pour les reconnexions sur le même appareil ».
+                  {/* L'adresse, RÉPÉTÉE dans ce formulaire et BIEN VISIBLE — signalé par le
+                      client le 2026-11-23 puis à nouveau le 2026-12-04 : « mon identifiant et
+                      mot de passe ne sont plus enregistrés ».
 
                       La connexion se fait en deux temps : l'adresse d'abord, le mot de passe
                       ensuite. Or un navigateur n'enregistre un identifiant que s'il voit le nom
-                      d'utilisateur ET le mot de passe dans le MÊME formulaire ; ici le second
-                      n'affichait l'adresse que dans un `<p>`, invisible pour lui. Chrome ne
-                      proposait donc jamais d'enregistrer, et ne remplissait jamais rien.
+                      d'utilisateur ET le mot de passe dans le MÊME formulaire. L'adresse n'était
+                      d'abord affichée que dans un `<p>`, que Chrome ne lit pas ; la première
+                      correction a ajouté ici un champ, mais hors de l'écran et transparent —
+                      c'est précisément ce qu'un gestionnaire de mots de passe écarte, parce
+                      qu'un champ invisible est le signe habituel d'un piège à robots. D'où un
+                      écran qui semblait corrigé sans l'être.
 
-                      Déplacé hors de l'écran plutôt que masqué par `display: none` : un champ
-                      retiré de la mise en page est souvent ignoré par les gestionnaires, c'est
-                      la raison d'être de cette acrobatie. `readOnly` interdit de le modifier
-                      par ce biais, `tabIndex`/`aria-hidden` l'écartent du clavier et des
-                      lecteurs d'écran — l'adresse reste lisible juste au-dessus. */}
-                  <input
-                    type="email"
-                    name="email"
-                    value={email}
-                    readOnly
-                    autoComplete="username"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
-                  />
+                      Il est donc affiché pour de bon, en lecture seule. C'est aussi plus clair
+                      pour qui se connecte : l'adresse utilisée reste sous les yeux, dans le même
+                      cadre que le mot de passe, et « Changer d'adresse » juste en dessous permet
+                      d'en sortir. */}
+                  <label className="f">
+                    E-mail
+                    <input
+                      type="email"
+                      name="email"
+                      id="email-connexion"
+                      value={email}
+                      readOnly
+                      autoComplete="username"
+                      style={{ ...CHAMP_CLAIR, paddingRight: 18, cursor: 'default', color: '#6B5B8A' }}
+                    />
+                  </label>
                   <label className="f">
                     Mot de passe
+                    {/* `name` et `id` explicites : sans eux, Firefox et plusieurs gestionnaires
+                        n'apparient pas le champ avec l'adresse ci-dessus, même avec le bon
+                        `autocomplete`. */}
                     <ChampMotDePasse
                       required
                       autoFocus
+                      name="password"
+                      id="mot-de-passe-connexion"
                       autoComplete="current-password"
                       valeur={motDePasse}
                       onValeurChange={setMotDePasse}

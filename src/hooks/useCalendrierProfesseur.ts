@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
-import { lireToutesLesLignes } from '../lib/requetesParLots'
+import { lireToutesLesLignes, PAGES_SIMULTANEES, TAILLE_PAGE } from '../lib/requetesParLots'
 import { chargerProfilsEtablissement } from '../lib/profilsEtablissement'
 import { useCacheRequete } from './useCacheRequete'
 import { inscriptionsVisibles } from '../lib/seances'
@@ -76,10 +76,16 @@ export function useCalendrierProfesseur(teacherId: string | undefined) {
          inscriptions et 1332 visios existaient le 2026-12-04. Un professeur pouvait donc perdre
          les inscrits ou le lien visio de ses propres séances, selon l'endroit où tombait la
          coupure. Voir lireToutesLesLignes. */
-      lireToutesLesLignes((debut, fin) =>
-        supabase.from('session_enrollments').select('*').order('id').range(debut, fin),
+      lireToutesLesLignes(
+        (debut, fin) => supabase.from('session_enrollments').select('*').order('id').range(debut, fin),
+        TAILLE_PAGE,
+        PAGES_SIMULTANEES,
       ),
-      lireToutesLesLignes((debut, fin) => supabase.from('video_sessions').select('*').order('id').range(debut, fin)),
+      lireToutesLesLignes(
+        (debut, fin) => supabase.from('video_sessions').select('*').order('id').range(debut, fin),
+        TAILLE_PAGE,
+        PAGES_SIMULTANEES,
+      ),
       /* Prestations hors cursus de CE professeur (0131). Filtrée explicitement sur lui, même si
          sa policy la borne déjà : ce hook sert aussi un admin plateforme, qui lit tout. */
       supabase

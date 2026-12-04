@@ -83,6 +83,47 @@ describe('lireToutesLesLignes', () => {
     expect(data).toHaveLength(2)
   })
 
+  /* Pages demandées par vagues — correctif de latence du 2026-12-04 : les secondes pages
+     s'attendaient pour rien, 2 s par table sur « Séances & visio ». Ce qui compte ici : le
+     résultat doit être RIGOUREUSEMENT le même qu'en séquentiel, ordre compris. */
+  it('demande les pages d’une vague ensemble, et rend les lignes dans l’ordre des pages', async () => {
+    const requete = table(1739)
+    const { data } = await lireToutesLesLignes(requete, 1000, 2)
+    expect(data).toHaveLength(1739)
+    expect(data[0]).toEqual({ id: 'l-0' })
+    expect(data[1738]).toEqual({ id: 'l-1738' })
+    expect(requete.mock.calls).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ])
+  })
+
+  it('n’ajoute pas les pages de la vague situées après une page incomplète', async () => {
+    /* 1200 lignes lues par vagues de 3 pages de 1000 : la page 1 est incomplète, la page 2 est
+       vide. Elle ne doit rien ajouter, et la lecture s'arrête là. */
+    const requete = table(1200)
+    const { data } = await lireToutesLesLignes(requete, 1000, 3)
+    expect(data).toHaveLength(1200)
+    expect(requete).toHaveBeenCalledTimes(3)
+  })
+
+  it('reste séquentiel par défaut, pour ne pas faire payer une requête de plus aux petites tables', async () => {
+    const requete = table(7)
+    await lireToutesLesLignes(requete, 10)
+    expect(requete).toHaveBeenCalledTimes(1)
+  })
+
+  it('remonte l’erreur d’une page de la vague', async () => {
+    const requete = vi.fn(async (debut: number) =>
+      debut === 0
+        ? { data: Array.from({ length: 2 }, (_, i) => ({ id: `l-${i}` })), error: null }
+        : { data: null, error: { message: 'boom' } },
+    )
+    const { data, error } = await lireToutesLesLignes(requete, 2, 2)
+    expect(error).toEqual({ message: 'boom' })
+    expect(data).toHaveLength(2)
+  })
+
   it('s’arrête au garde-fou plutôt que de boucler sans fin', async () => {
     /* Une requête qui rend toujours une page pleine : l'ordre est instable, ou les données
        bougent sous la pagination. 100 pages, puis on rend la main. */
