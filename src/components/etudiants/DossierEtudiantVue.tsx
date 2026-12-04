@@ -1581,6 +1581,9 @@ export function DossierEtudiantVue({
           studentId={etudiant.id}
           nomEleve={`${etudiant.prenom ?? ''} ${etudiant.nom ?? ''}`.trim()}
           heuresActuelles={heuresAffichees}
+          volumeActuel={totalHeuresAffiche}
+          porteeClasse={porteeClasse}
+          nomVague={cohorte?.nom ?? null}
           periodesActuelles={periodesActuelles}
           onFermer={() => setAjustementHeuresOuvert(false)}
           onAjuste={() => onDossierChange?.()}

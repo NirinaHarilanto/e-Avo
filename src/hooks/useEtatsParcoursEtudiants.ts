@@ -102,10 +102,12 @@ export function useEtatsParcoursEtudiants(studentIds: string[]) {
         heures: number
         session_id: string | null
         package_id: string | null
+        ajustement_id: string | null
+        cohort_class_id: string | null
       }>(etudiantsEnVague, (lot) =>
         supabase
           .from('hour_ledger')
-          .select('student_id, heures, session_id, package_id')
+          .select('student_id, heures, session_id, package_id, ajustement_id, cohort_class_id')
           .eq('type_ecriture', 'debit_etudiant')
           .in('student_id', lot),
       ),
@@ -154,6 +156,13 @@ export function useEtatsParcoursEtudiants(studentIds: string[]) {
         compte = classeDeLEleve
           ? classeParForfait.get(debit.package_id) === classeDeLEleve
           : !!vagueDeLEleve && (forfaitsCollectifsDe.get(debit.student_id)?.has(debit.package_id) ?? false)
+      } else if (debit.ajustement_id) {
+        /* Correction manuelle du compteur (0159) : ni séance ni forfait derrière elle, c'est la
+           classe pour laquelle elle a été saisie qui la situe (0177). Sans classe — correction
+           d'avant 0177, ou saisie quand l'élève était encore en individuel — elle n'est pas
+           comptée dans la vague : la rattacher par défaut y ferait entrer des heures qui n'en
+           relèvent pas. */
+        compte = !!debit.cohort_class_id && debit.cohort_class_id === classeDeLEleve
       } else {
         compte = false
       }

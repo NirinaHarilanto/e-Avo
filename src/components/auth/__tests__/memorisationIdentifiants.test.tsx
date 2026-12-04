@@ -26,6 +26,15 @@ vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }))
+/* Le client Supabase est bouchonné depuis que la première étape passe par un RPC (0176) : sans
+   ce bouchon, le test interrogeait la VRAIE base, et le plafond de 20 tentatives par heure et par
+   adresse finissait par répondre « trop de tentatives » — l'écran affichait alors une erreur au
+   lieu du champ mot de passe, et le test tombait une fois sur trois. */
+vi.mock('../../../lib/supabaseClient', () => ({
+  supabase: {
+    rpc: async () => ({ data: etat.emailConnu ? 'pret' : 'inconnu', error: null }),
+  },
+}))
 vi.mock('../../vitrine/animations', () => ({ useFondVitrine: () => {} }))
 vi.mock('../../vitrine/PreuveSociale', () => ({
   AVIS_CONNEXION: [],

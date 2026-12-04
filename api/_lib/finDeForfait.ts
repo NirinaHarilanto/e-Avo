@@ -54,8 +54,12 @@ export async function heuresConsommeesDansVague(
     .eq('student_id', studentId)
     .eq('type_programme', 'collectif')
   let idsForfaits: Set<string>
+  /* Les classes de la portée, pour y rattacher une correction manuelle (0177) — elle n'a ni
+     séance ni forfait derrière elle, seule la classe pour laquelle elle a été saisie la situe. */
+  let idsClassesPortee: Set<string>
   if (cohortClassId) {
     idsForfaits = new Set((forfaits ?? []).filter((f) => f.cohort_class_id === cohortClassId).map((f) => f.id))
+    idsClassesPortee = new Set([cohortClassId])
   } else {
     /* Portée vague : les forfaits rattachés à une de ses classes, plus ceux qui n'en nomment
        aucune — souscrits avant 0146, ils ne peuvent relever que de la vague où l'élève est
@@ -65,18 +69,19 @@ export async function heuresConsommeesDansVague(
     idsForfaits = new Set(
       (forfaits ?? []).filter((f) => f.cohort_class_id == null || idsClasses.has(f.cohort_class_id)).map((f) => f.id),
     )
+    idsClassesPortee = idsClasses
   }
 
-  if (idsSeances.size === 0 && idsForfaits.size === 0) return 0
+  if (idsSeances.size === 0 && idsForfaits.size === 0 && idsClassesPortee.size === 0) return 0
 
   /* Toutes les écritures de l'élève, triées en mémoire : un élève en a quelques dizaines au
      plus, et filtrer en base obligerait à deux requêtes dont l'une sur `session_id is null`. */
   const { data: debits } = await serviceClient
     .from('hour_ledger')
-    .select('heures, session_id, package_id')
+    .select('heures, session_id, package_id, ajustement_id, cohort_class_id')
     .eq('student_id', studentId)
     .eq('type_ecriture', 'debit_etudiant')
-  return heuresDeLaVague(debits ?? [], idsSeances, idsForfaits)
+  return heuresDeLaVague(debits ?? [], idsSeances, idsForfaits, idsClassesPortee)
 }
 
 /* Parcours terminé ? Deux règles, selon le programme — ce sont celles qui existaient déjà côté

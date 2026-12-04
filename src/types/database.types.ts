@@ -1053,6 +1053,11 @@ export interface Database {
              exclusive avec les trois autres. `heures` peut être NÉGATIF : c'est ainsi qu'on
              retire des heures sans réécrire les écritures d'origine. */
           ajustement_id: string | null
+          /* Classe de niveau dans laquelle une CORRECTION s'applique (0177) — renseignée sur les
+             seules écritures qui portent `ajustement_id`, contrainte en base. Sans elle, la
+             correction d'un élève collectif restait invisible : la portée classe de 0146 ne
+             savait la rattacher ni à une séance ni à un forfait. */
+          cohort_class_id: string | null
           student_id: string | null
           teacher_id: string | null
           type_ecriture: LedgerType
@@ -1075,6 +1080,7 @@ export interface Database {
           prestation_externe_id?: string | null
           package_id?: string | null
           ajustement_id?: string | null
+          cohort_class_id?: string | null
           student_id?: string | null
           teacher_id?: string | null
           type_ecriture: LedgerType

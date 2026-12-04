@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
 import { chargerProfilsEtablissement } from '../lib/profilsEtablissement'
 import { seancesHorsAffectation } from '../lib/seances'
+import { heuresDeLaClasse } from '../lib/heuresCollectif'
 import { useCacheRequete } from './useCacheRequete'
 
 type Profile = Database['public']['Tables']['profiles']['Row']
@@ -151,7 +152,7 @@ export function useDossierEtudiant(studentId: string | undefined) {
            un sens pour un élève collectif depuis que monter de niveau remet son compteur à zéro. */
       supabase
         .from('hour_ledger')
-        .select('heures, session_id, package_id')
+        .select('heures, session_id, package_id, ajustement_id, cohort_class_id')
         .eq('student_id', studentId as string)
         .eq('type_ecriture', 'debit_etudiant'),
       supabase.from('cohort_enrollments').select('cohort_id, cohort_class_id').eq('student_id', studentId as string).order('created_at', { ascending: false }).limit(1).maybeSingle(),
@@ -288,13 +289,16 @@ export function useDossierEtudiant(studentId: string | undefined) {
        débit dont la séance n'est pas dans le dossier chargé n'est jamais compté : mieux vaut un
        compteur prudent qu'un compteur qui gonfle avec des heures d'une autre classe. */
     const classeParPackage = new Map((packages ?? []).map((p) => [p.id, p.cohort_class_id]))
+    /* La règle partagée (heuresCollectif.ts) et non une copie locale : elle a existé en six
+       exemplaires dont cinq faux, et c'est elle qui sait rattacher les trois natures d'écriture
+       — séance, reprise d'antériorité (0140), correction manuelle (0159/0177). */
     const heuresConsommeesClasse = cohortClasse
-      ? (debits ?? []).reduce((total, d) => {
-          const classeDuDebit = d.session_id
-            ? (sessionParId.get(d.session_id)?.cohort_class_id ?? null)
-            : (classeParPackage.get(d.package_id ?? '') ?? null)
-          return classeDuDebit === cohortClasse.id ? total + Number(d.heures) : total
-        }, 0)
+      ? heuresDeLaClasse(
+          debits ?? [],
+          new Map((sessions ?? []).map((s) => [s.id, s.cohort_class_id])),
+          classeParPackage,
+          cohortClasse.id,
+        )
       : null
     /* Les reprises comptées dans la même portée que le compteur affiché à côté d'elles : sur la
        classe courante s'il y en a une, sinon sur tout le dossier. */

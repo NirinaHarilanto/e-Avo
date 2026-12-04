@@ -202,7 +202,7 @@ export function FicheCandidatCollectifModale({
             .eq('type_programme', 'collectif'),
           supabase
             .from('hour_ledger')
-            .select('heures, session_id, package_id')
+            .select('heures, session_id, package_id, ajustement_id, cohort_class_id')
             .eq('student_id', profilData.id)
             .eq('type_ecriture', 'debit_etudiant'),
         ])
@@ -214,7 +214,15 @@ export function FicheCandidatCollectifModale({
             .filter((f) => !inscriptionVague.cohort_class_id || f.cohort_class_id === inscriptionVague.cohort_class_id)
             .map((f) => f.id),
         )
-        setHeuresConsommeesVague(heuresDeLaVague(debits ?? [], idsSeances, idsForfaits))
+        /* Les classes de la portée, pour y situer une correction manuelle (0177), qui n'a ni
+           séance ni forfait derrière elle. En portée vague sans classe connue, aucune
+           correction ne compte — la rattacher au hasard gonflerait le compteur. */
+        const classesPortee = new Set(
+          inscriptionVague.cohort_class_id
+            ? [inscriptionVague.cohort_class_id]
+            : (forfaitsEleve ?? []).map((f) => f.cohort_class_id).filter((id): id is string => id != null),
+        )
+        setHeuresConsommeesVague(heuresDeLaVague(debits ?? [], idsSeances, idsForfaits, classesPortee))
       } else {
         setHeuresConsommeesVague(null)
       }

@@ -29,6 +29,10 @@ export interface DebitSituable {
   heures: number | string
   session_id?: string | null
   package_id?: string | null
+  /* Correction manuelle du compteur (0159) : ni séance ni forfait derrière elle, la contrainte
+     `hour_ledger_une_seule_source` l'interdisant. C'est `cohort_class_id` qui la situe (0177). */
+  ajustement_id?: string | null
+  cohort_class_id?: string | null
 }
 
 /**
@@ -37,7 +41,8 @@ export interface DebitSituable {
  *
  * Une écriture appartient à la classe si la séance qu'elle décompte est une séance de cette
  * classe, OU — à défaut de séance, cas des reprises d'antériorité — si le forfait qu'elle
- * alimente couvre cette classe.
+ * alimente couvre cette classe, OU — cas d'une correction manuelle, qui n'a ni l'une ni l'autre
+ * — si elle a été saisie POUR cette classe (0177).
  *
  * Une écriture qu'on ne sait rattacher à rien n'est jamais comptée : mieux vaut un compteur
  * prudent qu'un compteur qui gonfle avec les heures d'une autre classe.
@@ -59,6 +64,10 @@ export function classeDuDebit(
 ): string | null {
   if (debit.session_id) return classeParSeance.get(debit.session_id) ?? null
   if (debit.package_id) return classeParForfait.get(debit.package_id) ?? null
+  /* Une correction saisie avant 0177 n'a pas de classe : elle reste non située, comme elle
+     l'était. Ne JAMAIS la rattacher par défaut à la classe en cours — l'élève a pu en changer
+     depuis, et la correction gonflerait alors un compteur censé repartir de zéro. */
+  if (debit.ajustement_id) return debit.cohort_class_id ?? null
   return null
 }
 
@@ -76,10 +85,21 @@ export function heuresDeLaVague(
   debits: DebitSituable[],
   seancesDeLaVague: Set<string>,
   forfaitsDeLaVague: Set<string>,
+  /* Les classes de la portée mesurée (0177) : celles de la vague, ou la seule classe demandée.
+     Une correction manuelle n'est comptée que si elle a été saisie pour l'une d'elles. Omise,
+     aucune correction ne compte — c'est l'état d'avant 0177, et c'est aussi le bon pour une
+     vague ancienne sans classes, où rien ne permet de situer la correction. */
+  classesDeLaPortee?: Set<string>,
 ): number {
   return debits.reduce((total, debit) => {
     if (debit.session_id) return seancesDeLaVague.has(debit.session_id) ? total + Number(debit.heures) : total
     if (debit.package_id) return forfaitsDeLaVague.has(debit.package_id) ? total + Number(debit.heures) : total
+    /* `cohort_class_id` et non « pas de classe donc c'est la vague » : un élève passé de
+       l'individuel au collectif garde en base les corrections de sa période individuelle, et les
+       compter ici ferait entrer dans son forfait collectif des heures qui n'en relèvent pas. */
+    if (debit.ajustement_id && debit.cohort_class_id) {
+      return classesDeLaPortee?.has(debit.cohort_class_id) ? total + Number(debit.heures) : total
+    }
     return total
   }, 0)
 }

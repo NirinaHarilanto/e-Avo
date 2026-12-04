@@ -98,6 +98,43 @@ describe('classeDuDebit', () => {
   })
 })
 
+/* Troisième nature d'écriture, ajoutée par 0177 : la CORRECTION MANUELLE du compteur (0159).
+   Elle n'a ni séance ni forfait derrière elle — `hour_ledger_une_seule_source` l'interdit — et
+   restait donc invisible pour un élève collectif : l'admin saisissait le total corrigé sur la
+   tuile « Heures suivies », l'écriture partait bien en base, et la tuile continuait d'afficher
+   l'ancien chiffre, côté élève et côté professeur comme sur la fiche. */
+describe('heuresDeLaClasse, corrections manuelles', () => {
+  it('compte une correction saisie POUR cette classe', () => {
+    const debits = [{ heures: 2, ajustement_id: 'aj-1', cohort_class_id: 'classe-intermediate' }]
+    expect(heuresDeLaClasse(debits, SEANCES, FORFAITS, 'classe-intermediate')).toBe(2)
+  })
+
+  it('compte une correction négative, qui est la façon de retirer des heures', () => {
+    const debits = [
+      { heures: 4, session_id: 'seance-intermediate', package_id: null },
+      { heures: -1.5, ajustement_id: 'aj-1', cohort_class_id: 'classe-intermediate' },
+    ]
+    expect(heuresDeLaClasse(debits, SEANCES, FORFAITS, 'classe-intermediate')).toBe(2.5)
+  })
+
+  /* La portée de 0146 tient pour les corrections comme pour le reste : celle qu'on a saisie dans
+     la classe quittée ne suit pas l'élève dans la suivante. */
+  it('ignore une correction saisie pour une autre classe', () => {
+    const debits = [{ heures: 12, ajustement_id: 'aj-1', cohort_class_id: 'classe-beginner' }]
+    expect(heuresDeLaClasse(debits, SEANCES, FORFAITS, 'classe-intermediate')).toBe(0)
+  })
+
+  /* Les onze corrections enregistrées avant 0177 n'ont pas de classe. Elles concernent toutes des
+     élèves individuels (vérifié en production le 2026-12-04), mesurés sur le compteur global :
+     les faire entrer ici au prétexte qu'il faut bien les ranger quelque part gonflerait un
+     compteur censé repartir de zéro. */
+  it('ne rattache jamais à la classe en cours une correction d’avant 0177', () => {
+    const debits = [{ heures: 12, ajustement_id: 'aj-ancien', cohort_class_id: null }]
+    expect(heuresDeLaClasse(debits, SEANCES, FORFAITS, 'classe-intermediate')).toBe(0)
+    expect(classeDuDebit(debits[0], SEANCES, FORFAITS)).toBeNull()
+  })
+})
+
 describe('heuresDeLaVague', () => {
   const SEANCES_VAGUE = new Set(['seance-a', 'seance-b'])
   const FORFAITS_VAGUE = new Set(['forfait-a'])
@@ -111,5 +148,21 @@ describe('heuresDeLaVague', () => {
       { heures: 99, session_id: null, package_id: 'forfait-dailleurs' },
     ]
     expect(heuresDeLaVague(debits, SEANCES_VAGUE, FORFAITS_VAGUE)).toBe(31)
+  })
+
+  it('compte une correction saisie pour une classe de la vague', () => {
+    const debits = [{ heures: 3, ajustement_id: 'aj-1', cohort_class_id: 'classe-a' }]
+    expect(heuresDeLaVague(debits, SEANCES_VAGUE, FORFAITS_VAGUE, new Set(['classe-a']))).toBe(3)
+  })
+
+  /* Un élève passé de l'individuel au collectif garde en base les corrections de sa période
+     individuelle. Les compter dans la vague ferait entrer dans son forfait collectif des heures
+     qui n'en relèvent pas — c'est exactement le défaut que 0146 avait corrigé pour les séances. */
+  it('ignore une correction sans classe, et celle d’une classe étrangère à la vague', () => {
+    const debits = [
+      { heures: 9, ajustement_id: 'aj-individuel', cohort_class_id: null },
+      { heures: 9, ajustement_id: 'aj-ailleurs', cohort_class_id: 'classe-dune-autre-vague' },
+    ]
+    expect(heuresDeLaVague(debits, SEANCES_VAGUE, FORFAITS_VAGUE, new Set(['classe-a']))).toBe(0)
   })
 })

@@ -29,6 +29,9 @@ export function AjusterHeuresModale({
   studentId,
   nomEleve,
   heuresActuelles,
+  volumeActuel,
+  porteeClasse,
+  nomVague,
   periodesActuelles,
   onFermer,
   onAjuste,
@@ -36,6 +39,13 @@ export function AjusterHeuresModale({
   studentId: string
   nomEleve: string
   heuresActuelles: number
+  /* Le DÉNOMINATEUR de la tuile (« 35h / 96h ») : le forfait de la vague en portée classe, le
+     cumul des forfaits souscrits sinon — exactement ce que rend `mesurerParcoursAffiche`. */
+  volumeActuel: number
+  /* Vrai quand les deux chiffres sont ceux de la CLASSE (0146) : le volume relève alors de la
+     vague, partagé par toute la promotion, et le pop-up doit le dire avant de l'écrire. */
+  porteeClasse: boolean
+  nomVague: string | null
   /* Les professeurs EN COURS de l'élève : eux seuls peuvent recevoir la répercussion. */
   periodesActuelles: PeriodeProfesseur[]
   onFermer: () => void
@@ -51,6 +61,13 @@ export function AjusterHeuresModale({
   const [teacherId, setTeacherId] = useState(professeurs[0]?.id ?? '')
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
+  /* Le volume du forfait — second chiffre du bloc, modifiable depuis le 2026-12-04. Son propre
+     bouton et son propre message : les deux corrections sont indépendantes, et l'admin vient
+     presque toujours pour une seule des deux. */
+  const [nouveauVolume, setNouveauVolume] = useState(String(volumeActuel))
+  const [volumeEnCours, setVolumeEnCours] = useState(false)
+  const [erreurVolume, setErreurVolume] = useState<string | null>(null)
+  const [volumeEnregistre, setVolumeEnregistre] = useState<string | null>(null)
 
   const { valeur: historique, recharger } = useCacheRequete(
     `ajustements-heures-${studentId}`,
@@ -68,6 +85,41 @@ export function AjusterHeuresModale({
   const valide = Number.isFinite(valeur) && valeur >= 0
   const ecart = valide ? Math.round((valeur - heuresActuelles) * 100) / 100 : 0
   const peutValider = valide && ecart !== 0 && justification.trim().length > 0
+
+  const volume = Number(nouveauVolume.replace(',', '.'))
+  const volumeValide = Number.isFinite(volume) && volume > 0
+  const peutEnregistrerVolume = volumeValide && Math.round(volume * 100) !== Math.round(volumeActuel * 100)
+
+  async function enregistrerVolume() {
+    setVolumeEnCours(true)
+    setErreurVolume(null)
+    setVolumeEnregistre(null)
+    const reponse = await fetch('/api/admin/volume-forfait', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await jetonAcces()}` },
+      body: JSON.stringify({ studentId, totalHeures: volume }),
+    })
+    const corps = (await reponse.json().catch(() => ({}))) as {
+      error?: string
+      portee?: 'vague' | 'forfait'
+      elevesImpactes?: number | null
+    }
+    setVolumeEnCours(false)
+    if (!reponse.ok) {
+      setErreurVolume(corps.error ?? 'La modification du volume a échoué.')
+      return
+    }
+    setVolumeEnregistre(
+      corps.portee === 'vague'
+        ? `Volume de la vague porté à ${formaterHeures(volume)}${
+            corps.elevesImpactes ? ` pour ses ${corps.elevesImpactes} élèves` : ''
+          }.`
+        : `Volume du forfait porté à ${formaterHeures(volume)}.`,
+    )
+    /* La fiche est rechargée tout de suite, mais le pop-up reste ouvert : l'admin vient souvent
+       corriger les deux chiffres à la suite, et le refermer l'obligerait à le rouvrir. */
+    onAjuste()
+  }
 
   async function enregistrer() {
     setEnCours(true)
@@ -95,12 +147,23 @@ export function AjusterHeuresModale({
   }
 
   return (
-    <Modale titre="Corriger les heures suivies" onFermer={onFermer} largeurMax={520}>
+    <Modale titre="Modifier les heures suivies" onFermer={onFermer} largeurMax={520}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.6 }}>
-          {nomEleve} compte aujourd’hui <strong style={{ color: 'var(--ink)' }}>{formaterHeures(heuresActuelles)}</strong>{' '}
-          suivies. Indiquez le total corrigé : l’écart est enregistré comme une correction, sans
-          jamais réécrire les séances déjà clôturées.
+          {nomEleve} compte aujourd’hui{' '}
+          <strong style={{ color: 'var(--ink)' }}>
+            {formaterHeures(heuresActuelles)} sur {formaterHeures(volumeActuel)}
+          </strong>
+          {porteeClasse ? ' dans sa classe en cours' : ''}. Les deux chiffres se modifient ici, et
+          la fiche, l’espace de l’élève et celui de son professeur suivent aussitôt.
+        </p>
+
+        <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--muted)' }}>
+          Heures suivies
+        </span>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.6 }}>
+          Indiquez le total corrigé : l’écart est enregistré comme une correction, sans jamais
+          réécrire les séances déjà clôturées.
         </p>
 
         <Champ label="Nouveau total d’heures suivies" obligatoire style={{ maxWidth: 240 }}>
@@ -207,6 +270,63 @@ export function AjusterHeuresModale({
           >
             {enCours ? 'Enregistrement…' : 'Enregistrer la correction'}
           </button>
+        </div>
+
+        {/* Le VOLUME du forfait — second chiffre de la tuile, demande client du 2026-12-04 :
+            « toutes les informations du bloc heures suivies » doivent être modifiables. Il n'a
+            rien à voir avec la correction ci-dessus : celle-là touche au compteur de l'élève,
+            celui-ci au contrat. D'où deux boutons, et non une validation commune. */}
+        <div style={{ borderTop: '1px solid var(--border-soft)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--muted)' }}>
+            {porteeClasse ? 'Volume de la vague' : 'Volume du forfait'}
+          </span>
+
+          <Champ
+            label={porteeClasse ? 'Heures prévues pour la vague' : 'Heures prévues au forfait'}
+            style={{ maxWidth: 240 }}
+          >
+            <input
+              type="number"
+              min={0.25}
+              step="0.25"
+              value={nouveauVolume}
+              onChange={(e) => setNouveauVolume(e.target.value)}
+              style={champStyle}
+            />
+          </Champ>
+
+          {/* Le volume affiché en portée classe est celui de la VAGUE, pas celui de l'élève :
+              le modifier le modifie pour toute la promotion. Le dire AVANT la validation, pas
+              après — c'est déjà la règle rappelée au bas de l'onglet Programme. */}
+          {porteeClasse && (
+            <p style={{ margin: 0, fontSize: 11.5, color: 'var(--warning, #e0a94d)', lineHeight: 1.5 }}>
+              Ce volume est celui de la vague{nomVague ? ` « ${nomVague} »` : ''}, partagé par toute la
+              promotion : le modifier le modifie pour tous ses élèves.
+            </p>
+          )}
+
+          {volumeValide && volume < heuresActuelles && (
+            <p style={{ margin: 0, fontSize: 11.5, color: 'var(--warning, #e0a94d)', lineHeight: 1.5 }}>
+              {formaterHeures(heuresActuelles)} ont déjà été suivies : sous ce volume, le parcours
+              s’affichera comme dépassé.
+            </p>
+          )}
+
+          {erreurVolume && <MessageErreur>{erreurVolume}</MessageErreur>}
+          {volumeEnregistre && (
+            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: 'var(--accent-teal)' }}>{volumeEnregistre}</p>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              onClick={enregistrerVolume}
+              disabled={volumeEnCours || !peutEnregistrerVolume}
+              style={{ ...boutonNeutreStyle, opacity: volumeEnCours || !peutEnregistrerVolume ? 0.5 : 1 }}
+            >
+              {volumeEnCours ? 'Enregistrement…' : 'Enregistrer le volume'}
+            </button>
+          </div>
         </div>
 
         {/* Historique — demandé par le client le 2026-11-04 : « un bloc historique de

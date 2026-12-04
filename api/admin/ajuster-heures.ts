@@ -1,4 +1,5 @@
 import { requireAdmin, AdminAuthError } from '../_lib/adminAuth.js'
+import { heuresConsommeesDansVague } from '../_lib/finDeForfait.js'
 import type { Database } from '../../src/types/database.types.js'
 
 type EcritureHeures = Database['public']['Tables']['hour_ledger']['Insert']
@@ -67,12 +68,34 @@ export default async function handler(request: Request): Promise<Response> {
        l'ouverture du pop-up et sa validation, une séance a pu être clôturée. Sans cette
        relecture, la correction partirait d'un total périmé et réintroduirait l'écart qu'elle
        prétend corriger. */
-    const { data: resume } = await serviceClient
-      .from('student_hours_summary')
-      .select('heures_consommees')
+    /* DANS LA PORTÉE QUE L'ADMIN A SOUS LES YEUX. Un élève collectif affecté à une classe ne lit
+       ni le compteur global ni le cumul de ses forfaits : il se mesure dans sa classe (0146), et
+       c'est ce chiffre-là que porte la tuile « Heures suivies » sur laquelle l'admin clique
+       « Modifier ». Prendre le compteur global ici aurait calculé l'écart entre deux chiffres
+       sans rapport : une élève à 4 h dans sa classe et 32 h sur tout son dossier, corrigée à
+       6 h, se serait vu retirer 26 h.
+       Sans classe — individuel, DUO, ou vague ancienne sans classes — la fiche affiche bien le
+       compteur global : c'est alors lui qu'il faut lire, et la correction s'y applique. */
+    const { data: inscription } = await serviceClient
+      .from('cohort_enrollments')
+      .select('cohort_id, cohort_class_id')
       .eq('student_id', studentId)
+      .order('created_at', { ascending: false })
+      .limit(1)
       .maybeSingle()
-    const heuresAvant = Number(resume?.heures_consommees ?? 0)
+    const cohortClassId = inscription?.cohort_class_id ?? null
+
+    let heuresAvant: number
+    if (cohortClassId && inscription?.cohort_id) {
+      heuresAvant = await heuresConsommeesDansVague(serviceClient, studentId, inscription.cohort_id, cohortClassId)
+    } else {
+      const { data: resume } = await serviceClient
+        .from('student_hours_summary')
+        .select('heures_consommees')
+        .eq('student_id', studentId)
+        .maybeSingle()
+      heuresAvant = Number(resume?.heures_consommees ?? 0)
+    }
 
     /* Arrondi au centième : les heures se saisissent en quarts d'heure (0,25) et la soustraction
        de deux décimaux binaires donne sinon 0,30000000000000004. */
@@ -136,6 +159,12 @@ export default async function handler(request: Request): Promise<Response> {
         etablissement_id: etablissementId,
         ajustement_id: ajustement.id,
         student_id: studentId,
+        /* La classe à laquelle cette correction se rapporte (0177). Sans elle, l'écriture n'a ni
+           séance ni forfait derrière elle — la contrainte `hour_ledger_une_seule_source`
+           l'interdit — et la portée classe de 0146 ne sait la rattacher à rien : le compteur
+           corrigé restait celui d'avant sur la fiche, dans l'espace de l'élève et dans celui de
+           son professeur. */
+        cohort_class_id: cohortClassId,
         type_ecriture: 'debit_etudiant',
         heures: ecart,
         type_facturation: typeFacturation,

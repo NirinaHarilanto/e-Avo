@@ -30,12 +30,23 @@ const { AjusterHeuresModale } = await import('../AjusterHeuresModale')
 const professeur = (id: string, prenom: string, nom: string) =>
   ({ affectation: { id: 'aff-' + id, date_fin: null }, professeur: { id, prenom, nom }, seances: [] }) as unknown as PeriodeProfesseur
 
-function monter(heuresActuelles: number, periodes: PeriodeProfesseur[] = []) {
+function monter(
+  heuresActuelles: number,
+  periodes: PeriodeProfesseur[] = [],
+  volume: { volumeActuel: number; porteeClasse: boolean; nomVague: string | null } = {
+    volumeActuel: 20,
+    porteeClasse: false,
+    nomVague: null,
+  },
+) {
   return render(
     <AjusterHeuresModale
       studentId="eleve-1"
       nomEleve="Haingo RAMALASON"
       heuresActuelles={heuresActuelles}
+      volumeActuel={volume.volumeActuel}
+      porteeClasse={volume.porteeClasse}
+      nomVague={volume.nomVague}
       periodesActuelles={periodes}
       onFermer={() => {}}
       onAjuste={() => {}}
@@ -165,5 +176,60 @@ describe('AjusterHeuresModale', () => {
   it('dit explicitement quand aucune correction n’a jamais été faite', async () => {
     monter(10)
     await waitFor(() => expect(screen.getByText(/Aucune correction manuelle/)).toBeTruthy())
+  })
+})
+
+/* Le VOLUME du forfait — second chiffre de la tuile « Heures suivies ». Demande client du
+   2026-12-04 : « toutes les informations du bloc heures suivies » doivent être modifiables depuis
+   l'espace admin. Il ne passe pas par la même route que la correction du compteur : l'un touche au
+   contrat, l'autre au décompte. */
+describe('AjusterHeuresModale, volume du forfait', () => {
+  it('envoie le nouveau volume sur sa propre route', async () => {
+    monter(10, [], { volumeActuel: 20, porteeClasse: false, nomVague: null })
+
+    fireEvent.change(screen.getByLabelText(/^Heures prévues au forfait/), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: /Enregistrer le volume/ }))
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    const appel = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(appel[0]).toBe('/api/admin/volume-forfait')
+    expect(JSON.parse((appel[1] as RequestInit).body as string)).toEqual({ studentId: 'eleve-1', totalHeures: 30 })
+  })
+
+  it('n’envoie rien quand le volume saisi est celui déjà en place', () => {
+    monter(10, [], { volumeActuel: 20, porteeClasse: false, nomVague: null })
+    expect(screen.getByRole('button', { name: /Enregistrer le volume/ })).toHaveProperty('disabled', true)
+  })
+
+  /* En portée classe, le volume affiché est celui de la VAGUE : le modifier le modifie pour toute
+     la promotion. L'admin doit le lire AVANT de valider, pas le découvrir après. */
+  it('avertit que le volume est celui de la vague entière', () => {
+    monter(4, [], { volumeActuel: 32, porteeClasse: true, nomVague: 'Vague Novembre' })
+
+    expect(screen.getByText(/vague « Vague Novembre »/)).toBeTruthy()
+    expect(screen.getByText(/pour tous ses élèves/)).toBeTruthy()
+    expect(screen.getByLabelText(/^Heures prévues pour la vague/)).toBeTruthy()
+  })
+
+  it('prévient quand le volume saisi est inférieur aux heures déjà suivies', () => {
+    monter(35, [], { volumeActuel: 96, porteeClasse: false, nomVague: null })
+
+    fireEvent.change(screen.getByLabelText(/^Heures prévues au forfait/), { target: { value: '20' } })
+    expect(screen.getByText(/s’affichera comme dépassé/)).toBeTruthy()
+  })
+
+  /* Un forfait déjà payé n'est jamais réécrit (règle de 0057) : le refus vient du serveur, et le
+     pop-up doit le montrer tel quel plutôt qu'un message générique. */
+  it('affiche le refus du serveur sur un forfait déjà payé', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'Ce forfait est déjà payé' }), { status: 409 })),
+    )
+    monter(10, [], { volumeActuel: 20, porteeClasse: false, nomVague: null })
+
+    fireEvent.change(screen.getByLabelText(/^Heures prévues au forfait/), { target: { value: '30' } })
+    fireEvent.click(screen.getByRole('button', { name: /Enregistrer le volume/ }))
+
+    await waitFor(() => expect(screen.getByText(/déjà payé/)).toBeTruthy())
   })
 })
