@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabaseClient'
 import type { Database } from '../types/database.types'
 import { chargerProfilsEtablissement } from '../lib/profilsEtablissement'
 import { LIBELLE_TYPE_PRESTATION } from '../lib/prestationsExternes'
-import { lireToutesLesLignes, PAGES_SIMULTANEES, TAILLE_PAGE } from '../lib/requetesParLots'
+import { lireToutesLesLignes } from '../lib/requetesParLots'
 import { useCacheRequete } from './useCacheRequete'
 
 type Timesheet = Database['public']['Tables']['timesheets']['Row']
@@ -104,16 +104,9 @@ export function useHeuresDeclarables(teacherId: string | undefined) {
          lignes sur 1337 et 1739 le 2026-12-04. Une séance manquante ici, et c'est une ligne du
          relevé d'heures du professeur qui perd sa date ou ses élèves — sur le document qui sert
          à le payer. */
-      lireToutesLesLignes(
-        (debut, fin) => supabase.from('sessions').select('id, debut').order('id').range(debut, fin),
-        TAILLE_PAGE,
-        PAGES_SIMULTANEES,
-      ),
-      lireToutesLesLignes(
-        (debut, fin) =>
-          supabase.from('session_enrollments').select('session_id, student_id').order('session_id').order('student_id').range(debut, fin),
-        TAILLE_PAGE,
-        PAGES_SIMULTANEES,
+      lireToutesLesLignes((debut, fin) => supabase.from('sessions').select('id, debut').order('id').range(debut, fin)),
+      lireToutesLesLignes((debut, fin) =>
+        supabase.from('session_enrollments').select('session_id, student_id').order('session_id').order('student_id').range(debut, fin),
       ),
       chargerProfilsEtablissement(),
     ])

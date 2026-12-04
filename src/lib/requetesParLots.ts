@@ -49,51 +49,23 @@ export async function selectionParLots<T>(
    d'autres — un défaut bien pire que celui qu'on corrige, parce qu'il serait intermittent. */
 export const TAILLE_PAGE = 1000
 
-/* Nombre de pages demandées d'un même souffle, pour les tables qu'on SAIT dépasser le plafond.
-
-   Les pages s'enchaînaient une par une, chacune attendant la précédente. Mesuré en production le
-   2026-12-04 depuis Madagascar, sur « Séances & visio » : `video_sessions` coûtait 4,5 s pour sa
-   première page puis 2,0 s pour la seconde, `session_enrollments` 3,3 s puis 1,8 s — ces attentes
-   s'additionnaient alors qu'elles sont indépendantes l'une de l'autre. Avec une base en Europe et
-   des utilisateurs à Madagascar, c'est le temps de transfert qui domine, et deux transferts
-   simultanés ne se gênent pas.
-
-   Pourquoi ce n'est PAS le réglage par défaut : une table qui tient en une page paierait alors
-   une requête de plus, inutile, à chaque chargement. Les appelants qui dépassent le plafond sont
-   peu nombreux et connus — c'est à eux de le demander, pas à tous les autres de le subir. */
-export const PAGES_SIMULTANEES = 2
-
 export async function lireToutesLesLignes<T>(
   requete: (debut: number, fin: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
   taille: number = TAILLE_PAGE,
-  /* 1 = une page à la fois, comme avant. Au-delà, les pages d'une même vague partent ensemble et
-     leurs lignes sont recollées DANS L'ORDRE DES PAGES — l'ordre total exigé ci-dessus reste donc
-     ce qui garantit le résultat, exactement comme en lecture séquentielle. */
-  pagesSimultanees: number = 1,
 ): Promise<{ data: T[]; error: { message: string } | null }> {
   const lignes: T[] = []
-  const parVague = Math.max(1, pagesSimultanees)
-  for (let premierePage = 0; ; premierePage += parVague) {
-    const reponses = await Promise.all(
-      Array.from({ length: parVague }, (_, i) => {
-        const debut = (premierePage + i) * taille
-        return requete(debut, debut + taille - 1)
-      }),
-    )
-    for (const { data, error } of reponses) {
-      if (error) return { data: lignes, error }
-      const recues = data ?? []
-      lignes.push(...recues)
-      /* Une page incomplète est la dernière. Les pages suivantes de la même vague sont alors déjà
-         revenues vides : on les abandonne ici plutôt que de les concaténer, ce qui revient au
-         même résultat qu'en séquentiel.
-         Une page pleine en demande une de plus, même si elle se révèle vide ensuite : c'est le
-         seul moyen sûr de savoir qu'on a tout lu. */
-      if (recues.length < taille) return { data: lignes, error: null }
-    }
+  for (let page = 0; ; page++) {
+    const debut = page * taille
+    const { data, error } = await requete(debut, debut + taille - 1)
+    if (error) return { data: lignes, error }
+    const recues = data ?? []
+    lignes.push(...recues)
+    /* Une page incomplète est la dernière. Une page pleine en demande une de plus, même si elle
+       se révèle vide ensuite : c'est le seul moyen sûr de savoir qu'on a tout lu. */
+    if (recues.length < taille) return { data: lignes, error: null }
     /* Garde-fou : 100 pages, soit 100 000 lignes. Au-delà, c'est qu'une requête ne converge pas
        (ordre instable, données qui changent sous la pagination) — mieux vaut rendre ce qu'on a
        que boucler indéfiniment dans le navigateur de quelqu'un. */
-    if (premierePage + parVague >= 100) return { data: lignes, error: null }
+    if (page >= 99) return { data: lignes, error: null }
   }
 }

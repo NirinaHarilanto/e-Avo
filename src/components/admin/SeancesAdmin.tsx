@@ -56,7 +56,14 @@ const ID_ADMIN = '__admin__'
 
 export function SeancesAdmin() {
   const { profile, session } = useProfileContext()
-  const { seances, loading, erreur, recharger } = useSeancesAdmin()
+  const [vue, setVue] = useState<Vue>('semaine')
+  const [semaineDebut, setSemaineDebut] = useState(() => lundiDeLaSemaine(new Date()))
+  const semaineFin = useMemo(() => ajouterJours(semaineDebut, 7), [semaineDebut])
+  /* La semaine affichée est passée au hook : il la charge d'abord, puis le reste en arrière-plan
+     (voir useSeancesAdmin). Déclarée ici, et non plus plus bas, parce qu'il lui faut la fenêtre
+     avant de partir. */
+  const fenetreAffichee = useMemo(() => ({ debut: semaineDebut, fin: semaineFin }), [semaineDebut, semaineFin])
+  const { seances, loading, chargementComplet, erreur, recharger } = useSeancesAdmin(fenetreAffichee)
   const { professeurs } = useProfesseurs()
   const { etudiants } = useEtudiants()
   const { rendezVous, recharger: rechargerRendezVous } = useRendezVous()
@@ -65,8 +72,6 @@ export function SeancesAdmin() {
      elles occupaient un créneau dans l'agenda du professeur sans jamais apparaître ici, si bien
      que les deux agendas ne montraient pas la même semaine. */
   const { prestations, recharger: rechargerPrestations } = usePrestationsExternesEtablissement()
-  const [vue, setVue] = useState<Vue>('semaine')
-  const [semaineDebut, setSemaineDebut] = useState(() => lundiDeLaSemaine(new Date()))
   const [personnesSelectionnees, setPersonnesSelectionnees] = useState<Set<string>>(new Set())
   const [recherche, setRecherche] = useState('')
 
@@ -111,8 +116,6 @@ export function SeancesAdmin() {
       return copie
     })
   }
-
-  const semaineFin = useMemo(() => ajouterJours(semaineDebut, 7), [semaineDebut])
 
   /* Agenda Google personnel DE CET ADMIN (0098), superposé quand la case « Admin » est cochée —
      demande client du 2026-10-10 : « quand la box admin est coché, [l'agenda] devrait être
@@ -306,21 +309,32 @@ export function SeancesAdmin() {
 
       {!loading && seances.length > 0 && (
         <div style={{ marginBottom: 14 }}>
+          {/* Trois de ces quatre chiffres portent sur TOUT l'historique, qui arrive après la
+              semaine affichée (voir useSeancesAdmin). Ils patientent sur « … » plutôt que
+              d'annoncer un total partiel : un chiffre affiché doit être le bon dès qu'il est
+              lisible, pas se corriger tout seul sous les yeux. « Cette semaine », lui, est
+              exact dès la première seconde. */}
           <GrilleStats min={160} compact>
-            <Stat compact libelle="Séances au total" valeur={seances.length} ton="or" />
-            <Stat compact libelle="À venir" valeur={aVenir.length} ton="bleu" aide="Statut « planifiée »" />
+            <Stat compact libelle="Séances au total" valeur={chargementComplet ? '…' : seances.length} ton="or" />
+            <Stat
+              compact
+              libelle="À venir"
+              valeur={chargementComplet ? '…' : aVenir.length}
+              ton="bleu"
+              aide="Statut « planifiée »"
+            />
             <Stat compact libelle="Cette semaine" valeur={seancesSemaine.length} ton="teal" aide="Sur la semaine affichée" />
             <Stat
               compact
               libelle="Annulées"
-              valeur={seances.filter((s) => s.session.statut === 'annulee').length}
+              valeur={chargementComplet ? '…' : seances.filter((s) => s.session.statut === 'annulee').length}
               ton="neutre"
             />
           </GrilleStats>
         </div>
       )}
 
-      {loading ? (
+      {loading || (vue === 'globale' && chargementComplet) ? (
         <EtatChargement lignes={4} hauteur={74} />
       ) : vue === 'globale' ? (
         seances.length === 0 ? (
