@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import type { createClient } from '@supabase/supabase-js'
 import type { Database } from '../../src/types/database.types.js'
-import { creerEvenementVisio, integrationHoteReunion, noterErreurGoogle, noterErreurHote } from './google.js'
+import { creerEvenementVisio, integrationHoteReunion, noterErreurGoogle, noterErreurHote, nouveauLienVisio } from './google.js'
 import { avecPartenairesDuo, estBinomeDuo } from './duo.js'
 import { titreEvenementCours } from '../../src/lib/visio.js'
 import { LABEL_NIVEAU_CLASSE } from '../../src/lib/classesCollectif.js'
@@ -182,7 +182,10 @@ export async function creerVisioconference(serviceClient: ServiceClient, params:
            ferait apparaître son adresse deux fois sur la fiche Google. Les élèves, eux, sont
            toujours invités — ce sont eux qui doivent recevoir la convocation. */
         emailsInvites: participants.emails.filter((email) => email !== hote.googleEmail),
-        fournisseur: params.type === 'collectif' ? 'jitsi' : 'google_meet',
+        /* Jitsi quel que soit le type de cours : depuis 0107, l'hôte est le compte Google
+           PERSONNEL du professeur — un Gmail gratuit, chez qui une réunion Meet laisse les élèves
+           sans compte Google à la porte et se coupe peu après son début. Voir FournisseurVisio. */
+        fournisseur: 'jitsi',
       })
       await serviceClient.from('video_sessions').insert({
         session_id: params.sessionId,
@@ -203,10 +206,24 @@ export async function creerVisioconference(serviceClient: ServiceClient, params:
     }
   }
 
+  /* GOOGLE EST TOMBÉ — LA SÉANCE GARDE QUAND MÊME UN LIEN OUVRABLE. Une salle Jitsi ne demande
+     RIEN à Google : son adresse est tirée au sort ici même (`nouveauLienVisio`). Ce qui se perd
+     sans Calendar, c'est l'événement d'agenda et l'invitation automatique — pas la salle.
+
+     Jusqu'au 2026-12-04, cet échec écrivait `provider: 'stub'` avec l'identifiant de la séance en
+     guise de lien : `estLienReel()` le rejette, donc AUCUN bouton « Rejoindre » n'apparaissait,
+     ni pour le professeur ni pour l'élève. 12 séances à venir étaient dans cet état ce jour-là —
+     c'est le « les liens Jitsi ne sont pas visibles » signalé par le client. Une panne d'agenda
+     ne doit pas coûter le cours lui-même.
+
+     `organisateur_email` reste nul exprès : la réunion n'est hébergée par personne tant qu'aucun
+     événement Calendar n'existe. C'est aussi ce qui fait reprendre la ligne par
+     api/admin/realigner-visios.ts dès que Google revient — il y pose alors l'événement et
+     l'invitation, sans changer le lien que les participants ont déjà. */
   await serviceClient.from('video_sessions').insert({
     session_id: params.sessionId,
-    provider: 'stub',
-    room_ref: params.sessionId,
+    provider: 'jitsi',
+    room_ref: nouveauLienVisio(),
     statut: 'planifiee',
   })
 }

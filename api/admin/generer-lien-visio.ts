@@ -75,7 +75,9 @@ export default async function handler(request: Request): Promise<Response> {
         dureeMinutes: session.duree_minutes,
         // L'organisateur n'a pas à s'inviter lui-même — voir creerVisioconference.
         emailsInvites: participants.emails.filter((email) => email !== hote.googleEmail),
-        fournisseur: session.type === 'collectif' ? 'jitsi' : 'google_meet',
+        /* Jitsi pour tous les cours : l'hôte est le compte personnel du professeur (0107), un
+           Gmail gratuit. Même règle qu'à la création d'une séance. Voir FournisseurVisio. */
+        fournisseur: 'jitsi',
       })
 
       // upsert plutôt qu'insert : la séance a déjà une ligne visio (lien interne) dans

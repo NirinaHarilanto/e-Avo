@@ -23,19 +23,26 @@ const PREFIXE_MEET = 'https://meet.google.com/'
 /**
  * Réaligne les réunions en cours et à venir sur les règles en vigueur, au nombre de deux :
  *
- *  - le FOURNISSEUR : Google Meet pour l'individuel et le duo (appels diagnostic, cours,
- *    rendez-vous d'agenda), Jitsi pour le collectif (cours collectifs, sessions de test oral) —
- *    voir `FournisseurVisio` dans `_lib/google.ts` ;
+ *  - le FOURNISSEUR : Jitsi pour tout ce qu'héberge le compte personnel d'un professeur — donc
+ *    TOUS les cours depuis 0107 — et pour les réunions collectives ; Google Meet seulement pour
+ *    ce qu'héberge le compte Workspace de l'établissement. Voir `FournisseurVisio` dans
+ *    `_lib/google.ts` ;
  *  - l'HÔTE, depuis 0107 : la réunion d'un cours doit vivre dans l'agenda Google du PROFESSEUR qui
  *    le donne, pas dans celui de l'établissement. Les séances planifiées avant ce changement sont
  *    donc recréées chez le professeur et retirées de l'agenda de l'établissement, pour que ce soit
  *    lui qui invite ses élèves et que l'admin cesse d'être destinataire d'office.
  *
- * Remplace la bascule « tout vers Jitsi » du 2026-10-07, qui répondait à un établissement hébergé
- * sur un compte Gmail gratuit. Le compte étant passé à Google Workspace le 2026-10-09, l'individuel
- * repart sur Meet, et cette route sert à rattraper les réunions déjà planifiées sous l'ancienne
- * règle. Elle reste aussi l'outil de secours d'origine : si l'instance Jitsi configurée change
- * (`VISIO_DOMAINE`), les réunions collectives encore sur l'ancienne sont régénérées au passage.
+ * HISTOIRE DE CETTE ROUTE, parce qu'elle explique ce qu'elle rattrape. Le 2026-10-07, tout est
+ * passé à Jitsi : l'établissement vivait sur un Gmail gratuit, et Meet y refusait les élèves sans
+ * compte Google. Le 2026-10-09, le passage à Google Workspace a fait revenir l'individuel sur
+ * Meet. Mais 0107 a aussitôt déplacé les cours dans l'agenda du PROFESSEUR, dont le compte est
+ * resté un Gmail personnel : la condition qui justifiait Meet n'était donc plus remplie pour eux,
+ * sans que personne le remarque. 275 séances à venir étaient encore sur Meet le 2026-12-04, et le
+ * client signalait des déconnexions au bout de cinq minutes. D'où le retour à Jitsi pour tout ce
+ * qu'héberge un professeur — et cette route pour régénérer les réunions déjà planifiées.
+ *
+ * Elle reste aussi l'outil de secours d'origine : si l'instance Jitsi configurée change
+ * (`VISIO_DOMAINE`), les réunions encore sur l'ancienne sont régénérées au passage.
  *
  * Le nouveau lien est enregistré en base ET posé sur l'événement Google Calendar correspondant —
  * `sendUpdates=all` fait que Google renvoie lui-même l'invitation à jour à chaque participant, qui
@@ -253,7 +260,11 @@ export default async function handler(request: Request): Promise<Response> {
 
     for (const seance of seancesConcernees.values()) {
       const visio = visioParSeance.get(seance.id) ?? null
-      const cible: FournisseurVisio = seance.type === 'collectif' ? 'jitsi' : 'google_meet'
+      /* Jitsi pour TOUS les cours, collectifs comme individuels : l'hôte d'une séance est le
+         compte Google personnel du professeur depuis 0107, et Meet y laisse dehors les élèves
+         sans compte Google avant de couper la réunion. C'est ce passage qui rattrape les 275
+         séances à venir restées sur Meet au 2026-12-04. Voir FournisseurVisio. */
+      const cible: FournisseurVisio = 'jitsi'
 
       /* Hôte attendu = le professeur de la séance dès qu'il a connecté son compte (0107). Résolu
          AVANT le test de conformité, parce qu'il en fait désormais partie : une réunion dont le
@@ -343,18 +354,34 @@ export default async function handler(request: Request): Promise<Response> {
         continue
       }
 
-      if (!visio) continue
-
-      const { lien, fournisseur } = await lienPour(cible, visio.google_event_id, hoteSeance)
-      const { error } = await serviceClient
-        .from('video_sessions')
-        .update({ room_ref: lien, provider: fournisseur, organisateur_email: hoteSeance?.googleEmail ?? null })
-        .eq('session_id', seance.id)
+      /* On arrive ici quand aucun compte Google n'héberge la séance : professeur déconnecté,
+         établissement sans intégration. Une salle Jitsi n'en demande pas — elle est tirée au sort
+         ici — donc la séance repart avec un lien ouvrable, sans événement d'agenda. C'est tout le
+         sens de la panne vue le 2026-12-04 : perdre Calendar ne doit pas faire perdre la salle.
+         `upsert` et non `update` : deux séances à venir n'avaient aucune ligne `video_sessions`
+         du tout, et un `update` ne les aurait jamais rattrapées. */
+      const { lien, fournisseur } = await lienPour(cible, visio?.google_event_id ?? null, hoteSeance)
+      const { error } = await serviceClient.from('video_sessions').upsert(
+        {
+          session_id: seance.id,
+          room_ref: lien,
+          provider: fournisseur,
+          statut: 'planifiee',
+          google_event_id: visio?.google_event_id ?? null,
+          organisateur_email: hoteSeance?.googleEmail ?? null,
+        },
+        { onConflict: 'session_id' },
+      )
       if (error) {
         echecs.push({ table: 'video_sessions', id: seance.id, raison: error.message })
         continue
       }
-      rapport.push({ table: 'video_sessions', id: seance.id, fournisseur, calendrier: await poser(hoteSeance, visio.google_event_id, lien) })
+      rapport.push({
+        table: 'video_sessions',
+        id: seance.id,
+        fournisseur,
+        calendrier: await poser(hoteSeance, visio?.google_event_id ?? null, lien),
+      })
     }
 
     return Response.json({

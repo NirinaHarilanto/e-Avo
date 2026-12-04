@@ -16,18 +16,35 @@ export function nouveauLienVisio(): string {
 }
 
 /**
- * Fournisseur de visioconférence d'une réunion donnée. Deux valeurs, et le choix ne se fait PAS
- * au hasard des écrans : il suit le nombre de participants attendus (règle client du 2026-10-09).
+ * Fournisseur de visioconférence d'une réunion donnée. Deux valeurs, et le choix suit UNE seule
+ * question : **quel compte Google héberge la réunion ?**
  *
- * - `google_meet` : réunions à petit effectif identifié nominativement — appel diagnostic
- *   (individuel ou duo), cours individuel ou duo, rendez-vous créé par un admin ou un professeur.
- *   Chaque participant est invité par son adresse e-mail sur l'événement Calendar, donc reconnu
- *   par Meet et admis sans friction. Redevenu possible le 2026-10-09 : l'établissement est passé
- *   d'un compte Gmail gratuit à un compte Google Workspace (`admin@harionlineclub.com`), là où
- *   c'était la gratuité du compte hôte qui fermait la porte aux invités en octobre.
- * - `jitsi` : réunions collectives — cours collectifs et sessions de test oral d'une vague. Elles
- *   réunissent un groupe entier, dont des candidats pas encore inscrits et sans adresse connue au
- *   moment où la salle est créée ; aucun compte n'y est exigé, le lien s'ouvre tel quel.
+ * - `jitsi` : dès que l'hôte est le compte PERSONNEL d'un professeur (`integrationHoteReunion`,
+ *   0107), et pour toute réunion collective. Aucun compte n'est exigé des participants, le lien
+ *   s'ouvre tel quel.
+ * - `google_meet` : seulement quand l'hôte est le compte Google Workspace DE L'ÉTABLISSEMENT
+ *   (`integrationDeLEtablissement` — `admin@harionlineclub.com`) : appel diagnostic, créneau de
+ *   test, rendez-vous et événement créés par l'administration. Là, chaque participant est invité
+ *   par son adresse sur l'événement Calendar, et Workspace l'admet sans friction.
+ *
+ * POURQUOI L'HÔTE, ET NON LE NOMBRE DE PARTICIPANTS. La règle du 2026-10-09 disait « Meet pour
+ * l'individuel et le duo », au motif que l'établissement venait de passer d'un Gmail gratuit à
+ * Google Workspace. Elle a cessé d'être vraie le jour même où 0107 a déplacé les cours dans
+ * l'agenda du PROFESSEUR : son compte à lui est un Gmail personnel et gratuit. Relevé en
+ * production le 2026-12-04 — 677 des 958 réunions Meet étaient hébergées par
+ * `fanirynatiora2017@gmail.com`, `patriciamialinirina12@gmail.com`, `ashleymeg48@gmail.com` et
+ * consorts, contre 206 seulement par le domaine de l'établissement. L'argument Workspace ne
+ * couvrait donc plus les trois quarts des cours.
+ *
+ * Et une réunion Meet hébergée par un compte gratuit se comporte exactement comme en octobre :
+ * un invité non connecté à Google reste à la porte, et la réunion se coupe d'elle-même peu après
+ * son début faute d'hôte authentifié présent. C'est le défaut signalé par le client le
+ * 2026-12-04 — « après 5 min de connexion il y a une déconnexion automatique soudaine ». Or une
+ * partie des élèves de HOC n'a pas de compte Google : c'est précisément ce qui avait fait choisir
+ * Jitsi le 2026-10-07.
+ *
+ * `visio.ts` annonçait déjà Jitsi comme « le fournisseur actuel » ; le code, lui, gardait Meet
+ * pour l'individuel. Les deux disent enfin la même chose.
  */
 export type FournisseurVisio = 'google_meet' | 'jitsi'
 
