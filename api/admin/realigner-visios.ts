@@ -6,6 +6,7 @@ import {
   evenementAccessible,
   integrationDeLEtablissement,
   integrationHoteReunion,
+  integrationPersonnelleDeLaPersonne,
   lienMeetDeLEvenement,
   modifierEvenementVisio,
   nouveauLienVisio,
@@ -80,6 +81,10 @@ export default async function handler(request: Request): Promise<Response> {
 
     const rapport: { table: string; id: string; fournisseur: FournisseurVisio; calendrier: 'mis a jour' | 'non synchronise' }[] = []
     const echecs: { table: string; id: string; raison: string }[] = []
+    /* Séances dont le lien est désormais conforme mais dont l'événement Google n'a pas pu être
+       déménagé chez son hôte attendu. Ce n'est pas un échec — la réunion est utilisable — mais
+       c'est un reste à faire, et il doit se lire dans la réponse plutôt que de disparaître. */
+    const nonDeplacees: { id: string; raison: string }[] = []
 
     /* Budget de temps, et non un nombre d'éléments fixe : la fonction tourne en runtime edge, dont
        Vercel coupe l'exécution au-delà de ~25 s. Chaque réunion coûte jusqu'à quatre appels à
@@ -125,6 +130,31 @@ export default async function handler(request: Request): Promise<Response> {
         )
       }
       return hotesParPersonne.get(cle) ?? null
+    }
+
+    /* L'agenda qui porte RÉELLEMENT l'événement, retrouvé depuis `organisateur_email` — et non
+       celui qui DEVRAIT le porter (`hotePour`). Les deux diffèrent dès qu'une séance a changé de
+       professeur : l'événement reste dans l'agenda du précédent. Seul ce compte-là peut y poser le
+       nouveau lien, et c'est le seul moyen de prévenir les participants quand déménager
+       l'événement est impossible (voir le repli plus bas). */
+    const hotesParEmail = new Map<string, HoteAgenda | null>()
+    async function hoteParEmail(email: string | null): Promise<HoteAgenda | null> {
+      if (!email) return null
+      if (!hotesParEmail.has(email)) {
+        let trouve: HoteAgenda | null = integration?.googleEmail === email ? integration : null
+        if (!trouve) {
+          const { data } = await serviceClient
+            .from('google_integrations_personnelles')
+            .select('profile_id')
+            .eq('google_email', email)
+            .maybeSingle()
+          trouve = data
+            ? await integrationPersonnelleDeLaPersonne(serviceClient, data.profile_id).catch(() => null)
+            : null
+        }
+        hotesParEmail.set(email, trouve)
+      }
+      return hotesParEmail.get(email) ?? null
     }
 
     // ── Rendez-vous de prospection (appel diagnostic : individuel ou duo) ──────
@@ -345,10 +375,51 @@ export default async function handler(request: Request): Promise<Response> {
           }
           rapport.push({ table: 'video_sessions', id: seance.id, fournisseur: cree.fournisseur, calendrier: 'mis a jour' })
         } catch (erreur) {
-          echecs.push({
+          /* DÉMÉNAGER L'ÉVÉNEMENT PEUT ÉCHOUER ; LA SALLE, ELLE, DOIT QUAND MÊME ÊTRE BONNE.
+             Relevé le 2026-12-04 : 24 séances à venir refusaient de basculer, toutes avec la même
+             réponse de Google — « Calendar usage limits exceeded ». Elles avaient changé de
+             professeur, leur événement vivait encore dans l'agenda du précédent, et le nouveau
+             n'ayant aucun compte Google connecté, il fallait recréer l'événement chez
+             l'établissement : quota du jour épuisé. La route s'arrêtait là, laissant ces séances
+             sur un lien Meet qui coupe au bout de cinq minutes — exactement le défaut qu'elle
+             était censée réparer, et une contradiction avec sa propre règle.
+             On écrit donc le lien conforme en base de toute façon, puis on tente de le poser sur
+             l'événement EXISTANT via le compte qui le porte vraiment (`organisateur_email`) :
+             c'est un autre quota que celui de l'établissement, donc souvent disponible, et les
+             participants reçoivent alors l'invitation à jour sans que rien n'ait été déplacé.
+             `organisateur_email` reste inchangé : le déménagement est toujours dû, et le passage
+             suivant le refera quand Google l'acceptera.
+             Le lien déjà conforme est RÉUTILISÉ, jamais retiré au sort : sans cela, chaque
+             nouveau passage distribuerait une salle différente et condamnerait celle que les
+             participants viennent de recevoir. */
+          const raison = erreur instanceof Error ? erreur.message : 'Recréation impossible.'
+          const lienExistant = visio?.room_ref ?? null
+          const lienDeSecours = lienExistant && conforme(lienExistant, cible) ? lienExistant : nouveauLienVisio()
+          const { error } = await serviceClient.from('video_sessions').upsert(
+            {
+              session_id: seance.id,
+              room_ref: lienDeSecours,
+              provider: cible,
+              statut: 'planifiee',
+              google_event_id: visio?.google_event_id ?? null,
+              organisateur_email: visio?.organisateur_email ?? null,
+            },
+            { onConflict: 'session_id' },
+          )
+          if (error) {
+            echecs.push({ table: 'video_sessions', id: seance.id, raison: `${raison} / ${error.message}` })
+            continue
+          }
+          nonDeplacees.push({ id: seance.id, raison })
+          rapport.push({
             table: 'video_sessions',
             id: seance.id,
-            raison: erreur instanceof Error ? erreur.message : 'Recréation impossible.',
+            fournisseur: cible,
+            calendrier: await poser(
+              await hoteParEmail(visio?.organisateur_email ?? null),
+              visio?.google_event_id ?? null,
+              lienDeSecours,
+            ),
           })
         }
         continue
@@ -392,6 +463,7 @@ export default async function handler(request: Request): Promise<Response> {
       /* Nombre de réunions laissées pour le prochain appel, faute de temps. Zéro = terminé. */
       restant,
       compteGoogleConnecte: Boolean(integration),
+      nonDeplacees,
       rapport,
       echecs,
     })
