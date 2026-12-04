@@ -44,10 +44,18 @@ export function jalonsAtteints(consommees: number, forfait: number | null): Jalo
 export const LIBELLE_JALON: Record<JalonParcours, string> = {
   mi_parcours: 'Mi-parcours',
   fin_parcours: 'Fin de parcours',
+  /* 0179 : demandée par l'administration, sans seuil franchi. Nommée « ponctuelle » et non
+     « manuelle » — ce qui compte pour l'élève est que ce soit une demande isolée, pas la façon
+     dont elle a été déclenchée. */
+  ponctuel: 'Enquête ponctuelle',
 }
 
 /* Phrase affichée à l'élève pour expliquer pourquoi on lui demande son avis maintenant. */
 export const CONTEXTE_JALON: Record<JalonParcours, string> = {
   mi_parcours: 'Vous avez suivi la moitié de vos heures.',
   fin_parcours: `Il vous reste moins de ${HEURES_AVANT_FIN_PARCOURS} heures de cours.`,
+  /* Aucun seuil à annoncer ici : dire « vous avez suivi la moitié de vos heures » à un élève qui
+     n'en est pas là serait faux, et le moteur d'e-mails de HOC a déjà montré ce que coûte une
+     phrase qui promet ce qui n'existe pas. */
+  ponctuel: 'L’équipe pédagogique souhaite recueillir votre avis.',
 }

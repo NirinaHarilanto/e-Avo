@@ -21,7 +21,9 @@ export type StatutEvent = 'brouillon' | 'publie'
 export type MotifRelance = 'forfait_a_choisir' | 'absence_diagnostic' | 'reprise_apres_pause' | 'paiement_a_regler'
 /* Les deux instants du parcours où l'admin fait son suivi pédagogique et où l'élève remplit son
    enquête de satisfaction (0130) : la moitié des heures, puis 3 h avant la fin. */
-export type JalonParcours = 'mi_parcours' | 'fin_parcours'
+/* `ponctuel` depuis 0179 : une enquête que l'administration demande elle-même depuis la fiche du
+   professeur, sans qu'aucun seuil du forfait soit franchi. */
+export type JalonParcours = 'mi_parcours' | 'fin_parcours' | 'ponctuel'
 // 'reportee' (0085) : absence à la clôture, séance reportée — distincte de 'annulee' (n'aura
 // jamais lieu) et de 'terminee' (effectivement comptée, présence ou non).
 export type SessionStatut = 'planifiee' | 'terminee' | 'annulee' | 'reportee'
@@ -518,6 +520,8 @@ export interface Database {
           /* Professeur attitré au moment du déclenchement, figé : c'est lui que l'enquête
              évalue, même s'il change ensuite. */
           teacher_id: string | null
+          /* Admin qui a demandé cette enquête (0179) ; null pour les jalons automatiques. */
+          declenche_par: string | null
           declenche_le: string
           /* Null tant que l'élève n'a pas répondu — c'est ce qui fait qu'on le lui redemande. */
           note_globale: number | null
@@ -533,6 +537,7 @@ export interface Database {
           total_heures_reference: number
           heures_consommees_au_declenchement: number
           teacher_id?: string | null
+          declenche_par?: string | null
           declenche_le?: string
           note_globale?: number | null
           note_pedagogie?: number | null

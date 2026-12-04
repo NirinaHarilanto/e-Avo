@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useSatisfactionProfesseur } from '../../hooks/useSatisfactionProfesseur'
 import { Section } from '../ui/Section'
 import { EtatChargement } from '../ui/Etats'
@@ -62,7 +63,19 @@ function Disque({ segments, total }: { segments: { valeur: number; couleur: stri
    2026-10-19 — deux par élève et par forfait, à la moitié des heures puis à trois heures de la
    fin, au lieu d'une par séance clôturée. Affiché dans l'espace du professeur et dans sa fiche
    côté admin, à l'identique. */
-export function KpiSatisfaction({ teacherId, compact }: { teacherId: string | undefined; compact?: boolean }) {
+export function KpiSatisfaction({
+  teacherId,
+  compact,
+  /* Bouton d'ouverture du détail (0179) — demande client du 2026-12-04. Posé par l'APPELANT et
+     non déduit du rôle ici : seule la fiche admin le fournit, l'espace du professeur affiche le
+     même disque sans lui. Le détail comprend l'envoi d'une enquête, qui n'appartient qu'à
+     l'administration. */
+  action,
+}: {
+  teacherId: string | undefined
+  compact?: boolean
+  action?: ReactNode
+}) {
   const { satisfaction, loading } = useSatisfactionProfesseur(teacherId)
 
   const segments = NIVEAUX.map((niveau) => ({
@@ -75,6 +88,7 @@ export function KpiSatisfaction({ teacherId, compact }: { teacherId: string | un
       compact={compact}
       titre="Satisfaction des élèves"
       compteur={satisfaction.total}
+      actions={action}
     >
       {loading ? (
         <EtatChargement lignes={1} hauteur={140} />

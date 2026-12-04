@@ -18,6 +18,7 @@ import { EtatChargement, MessageErreur } from '../ui/Etats'
 import { formaterHeures } from '../../lib/heures'
 import { LABEL_TYPE_PROGRAMME } from '../../lib/paiements'
 import { KpiSatisfaction } from './KpiSatisfaction'
+import { AvisProfesseurModale } from './AvisProfesseurModale'
 import { BonusProfesseurModale } from './BonusProfesseurModale'
 import { PrestationsExtraModale } from './PrestationsExtraModale'
 import { totalBonus } from '../../lib/bonusProfesseur'
@@ -46,6 +47,11 @@ export function ProfesseurDetailAdmin() {
      tuile somme ce qui est VALIDÉ et pas encore paye — pas le planifie, qui n'est pas encore du. */
   const [extraOuvert, setExtraOuvert] = useState(false)
   const totauxDesExtras = totauxExtra(detail?.extras ?? [])
+  /* Détail des enquêtes de satisfaction (0179, demande client du 2026-12-04) : les avis reçus, et
+     l'envoi d'une enquête à un ou plusieurs élèves de ce professeur. Réservé à cette fiche —
+     l'espace du professeur affiche le même disque, sans ce bouton : il n'a pas à solliciter
+     lui-même ceux qui le notent. */
+  const [avisOuvert, setAvisOuvert] = useState(false)
 
   return (
     <AdminLayout actif="Professeurs">
@@ -168,7 +174,28 @@ export function ProfesseurDetailAdmin() {
             />
           )}
 
-          <KpiSatisfaction teacherId={detail.professeur.id} />
+          <KpiSatisfaction
+            teacherId={detail.professeur.id}
+            action={
+              <button type="button" onClick={() => setAvisOuvert(true)} style={boutonSecondaireStyle}>
+                Voir les enquêtes
+              </button>
+            }
+          />
+
+          {avisOuvert && (
+            <AvisProfesseurModale
+              teacherId={detail.professeur.id}
+              nomProfesseur={`${detail.professeur.prenom} ${detail.professeur.nom}`}
+              eleves={detail.eleves.map((e) => ({
+                id: e.eleve.id,
+                libelle: `${e.eleve.prenom ?? ''} ${e.eleve.nom ?? ''}`.trim() || 'Sans nom',
+                detail: e.eleve.email ?? undefined,
+                initiales: initiales(e.eleve),
+              }))}
+              onFermer={() => setAvisOuvert(false)}
+            />
+          )}
 
           <DetacherVisioEtablissement
             teacherId={detail.professeur.id}
