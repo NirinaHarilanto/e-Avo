@@ -3,7 +3,7 @@ import { AjusterHeuresModale } from './AjusterHeuresModale'
 import { RetirerSeanceModale } from './RetirerSeanceModale'
 import type { DossierEtudiant, PeriodeProfesseur, SeanceDuParcours } from '../../hooks/useDossierEtudiant'
 import { useNiveauxEtudiant } from '../../hooks/useNiveauxEtudiant'
-import { getJoinUrl } from '../../lib/visio'
+import { estLienReel, getJoinUrl } from '../../lib/visio'
 import { estRempli } from '../../lib/diagnostic'
 import {
   libelleActiviteEtudiant,
@@ -1116,7 +1116,16 @@ export function DossierEtudiantVue({
           }
           ton="bleu"
           pied={
-            prochaineSeance?.video ? (
+            /* `estLienReel` et pas seulement « une ligne visio existe » : une séance dont la
+               création Google a échoué portait un lien factice vers un domaine qui n'existe pas
+               (`meet.hari-online-club.example`), et ce bouton l'ouvrait quand même — l'élève
+               tombait sur une page d'erreur du navigateur au moment de rejoindre son cours.
+               Signalé par le client le 2026-12-04, « les liens ne sont pas visibles et crashent ».
+               Tous les autres boutons de l'application posaient déjà cette garde ; celui-ci, le
+               plus en vue puisqu'il est sur la tuile « Prochaine séance », était le seul à la
+               manquer. Le repli ne crée plus de lien factice (voir creerSeance.ts), mais la garde
+               reste : elle couvre les séances déjà en base. */
+            prochaineSeance?.video && estLienReel(prochaineSeance.video) ? (
               <a href={getJoinUrl(prochaineSeance.video)} target="_blank" rel="noreferrer" className="btn-shine btn-secondary" style={{ fontSize: 11, padding: '6px 11px' }}>
                 Rejoindre la visio
               </a>
