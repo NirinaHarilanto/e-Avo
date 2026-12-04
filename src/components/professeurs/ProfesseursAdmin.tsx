@@ -16,6 +16,7 @@ import { champStyle } from '../ui/Champ'
 import { useStatutsContratsSignature } from '../../hooks/useStatutsContratsSignature'
 import { BadgeStatutContrat } from '../shared/BadgeStatutContrat'
 import { formaterHeures } from '../../lib/heures'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type FiltreCharge = 'tous' | 'sans' | 'leger' | 'charge'
 
@@ -171,8 +172,7 @@ export function ProfesseursAdmin() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
                   <span style={{ width: 36, height: 36, borderRadius: 12, background: 'var(--accent-blue-gradient)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 12.5, fontWeight: 800, flexShrink: 0 }}>
-                    {(prof.prenom?.[0] ?? '').toUpperCase()}
-                    {(prof.nom?.[0] ?? '').toUpperCase()}
+                    <PhotoOuInitiales personne={prof} />
                   </span>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
                     <span className="brand-font" style={{ fontSize: 13.5, color: 'var(--ink)' }}>

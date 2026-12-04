@@ -5,6 +5,7 @@ import { useProfileContext } from '../../context/ProfileContext'
 import type { Database } from '../../types/database.types'
 import { Icone, type NomIcone } from '../ui/Icones'
 import { InvitationInstallation } from './InvitationInstallation'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type Role = Database['public']['Tables']['profiles']['Row']['role']
 
@@ -117,7 +118,6 @@ export function EspaceLayout({ roleAttendu, roleLabel, navGroups, actif, childre
   }
 
   const totalEntreesNav = navGroups.reduce((total, groupe) => total + groupe.items.length, 0)
-  const initiales = `${profile.prenom?.[0] ?? ''}${profile.nom?.[0] ?? ''}`.toUpperCase()
 
   return (
     <div style={{ background: 'var(--bg-page)', minHeight: '100vh' }}>
@@ -304,7 +304,7 @@ export function EspaceLayout({ roleAttendu, roleLabel, navGroups, actif, childre
                 background: 'var(--hoc-lavande-forte)',
               }}
             >
-              {initiales}
+              <PhotoOuInitiales personne={profile} />
             </span>
             <span style={{ flexGrow: 1, minWidth: 0 }}>
               <span

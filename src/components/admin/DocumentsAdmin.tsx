@@ -12,7 +12,6 @@ import { UploaderDocument } from '../documents/UploaderDocument'
 import { ListeDocuments } from '../documents/ListeDocuments'
 import { ExplorateurDocuments } from '../documents/ExplorateurDocuments'
 import { GestionAccesDocument } from '../documents/GestionAccesDocument'
-import { initiales } from '../etudiants/DossierEtudiantVue'
 import type { Database } from '../../types/database.types'
 import { EnTetePage } from '../ui/EnTetePage'
 import { GroupeSection } from '../ui/Section'
@@ -24,6 +23,7 @@ import { EtatChargement, MessageErreur, MessageInfo } from '../ui/Etats'
 import { boutonSecondaireStyle } from '../ui/Boutons'
 import { champStyle, etiquetteStyle } from '../ui/Champ'
 import { ChampDate } from '../ui/ChampDate'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type Profile = Database['public']['Tables']['profiles']['Row']
 type Document = Database['public']['Tables']['documents']['Row']
@@ -111,7 +111,7 @@ export function DocumentsAdmin() {
                 }}
               >
                 <span style={{ width: 38, height: 38, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 13, fontWeight: 800, flexShrink: 0 }}>
-                  {initiales(personne)}
+                  <PhotoOuInitiales personne={personne} />
                 </span>
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)' }}>
                   {personne.prenom} {personne.nom}

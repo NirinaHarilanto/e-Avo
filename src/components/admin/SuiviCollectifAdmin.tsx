@@ -20,6 +20,7 @@ import { EtatChargement, MessageErreur } from '../ui/Etats'
 import { EtatVide } from '../ui/EtatVide'
 import { GrilleStats, Stat } from '../ui/Stat'
 import { Icone } from '../ui/Icones'
+import { urlPhotoProfil } from '../../lib/photoProfil'
 
 /* Couleur de l'étape, du candidat tout juste arrivé à l'élève en classe — mêmes teintes que les
    colonnes du pipeline (PipelineCRM.tsx), pour que l'admin retrouve ses repères. Fond et bordure
@@ -111,7 +112,7 @@ export function SuiviCollectifAdmin() {
         // suivi — demande client du 2026-10-11. `prenom`/`nom`/`email` : source de vérité une
         // fois converti, le panneau Informations personnelles écrivant dans `profiles`, jamais
         // dans `prospects` (voir construireSuiviCollectif).
-        supabase.from('profiles').select('id, prospect_id, prenom, nom, email, status').not('prospect_id', 'is', null),
+        supabase.from('profiles').select('id, prospect_id, prenom, nom, email, status, photo_path').not('prospect_id', 'is', null),
         supabase.from('cohort_enrollments').select('student_id, cohort_id, cohort_class_id'),
         supabase.from('cohort_classes').select('id, nom, niveau'),
         supabase.from('student_payments').select('prospect_id, student_id, montant, montant_regle').is('supprime_le', null),
@@ -313,7 +314,16 @@ export function SuiviCollectifAdmin() {
                             border: `1px solid ${styleEtape.bordure}`,
                           }}
                         >
-                          {initiales(ligne.nom)}
+                          {ligne.photoPath ? (
+                            <img
+                              src={urlPhotoProfil(ligne.photoPath) ?? ''}
+                              alt=""
+                              aria-hidden
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit', display: 'block' }}
+                            />
+                          ) : (
+                            initiales(ligne.nom)
+                          )}
                         </span>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', whiteSpace: 'nowrap' }}>{ligne.nom}</div>

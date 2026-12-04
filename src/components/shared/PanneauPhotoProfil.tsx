@@ -3,20 +3,12 @@ import { supabase } from '../../lib/supabaseClient'
 import type { Database } from '../../types/database.types'
 import { MessageErreur } from '../ui/Etats'
 import { boutonSecondaireStyle, boutonNeutreStyle } from '../ui/Boutons'
+import { urlPhotoProfil } from '../../lib/photoProfil'
 
 type Profile = Database['public']['Tables']['profiles']['Row']
 
 const TYPES_ACCEPTES = ['image/jpeg', 'image/png', 'image/webp']
 const TAILLE_MAX_OCTETS = 2 * 1024 * 1024
-
-/* URL publique de la photo d'un profil. Le bucket `photos-profil` est public (0128), contrairement
-   à `signatures` ou `tampons` : la photo accompagne le témoignage sur la vitrine, lue par un
-   visiteur anonyme qui n'a aucun jeton pour demander une URL signée. Pas d'appel réseau ici, c'est
-   une simple construction d'URL. */
-function urlPhotoProfil(photoPath: string | null | undefined): string | null {
-  if (!photoPath) return null
-  return supabase.storage.from('photos-profil').getPublicUrl(photoPath).data.publicUrl
-}
 
 interface PanneauPhotoProfilProps {
   profile: Profile
@@ -107,9 +99,14 @@ export function PanneauPhotoProfil({ profile, onChange }: PanneauPhotoProfilProp
       }}
     >
       <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>Photo de profil</span>
+      {/* Ce que la photo FAIT, et rien de plus. La phrase ne parlait que des témoignages, ce qui
+          n'a de sens que pour un élève : depuis le 2026-12-04 la photo remplace les initiales
+          partout dans l'application, et le panneau est ouvert aux trois rôles. Promettre les
+          témoignages à un professeur ou à un admin serait faux. */}
       <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0, lineHeight: 1.5 }}>
-        Elle accompagnera votre avis s’il est publié dans les témoignages du site. Facultative :
-        sans photo, vos initiales s’affichent à la place. JPEG, PNG ou WebP, 2 Mo maximum.
+        Elle remplace vos initiales partout où vous apparaissez dans l’application
+        {profile.role === 'etudiant' ? ', et accompagnera votre avis s’il est publié dans les témoignages du site' : ''}.
+        Facultative : sans photo, vos initiales s’affichent à la place. JPEG, PNG ou WebP, 2 Mo maximum.
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <div

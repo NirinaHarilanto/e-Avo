@@ -38,6 +38,7 @@ import { ListeRepliable, TexteRepliable } from '../ui/Repliable'
 import { HistoriqueNiveauModale } from './HistoriqueNiveauModale'
 import { EditerSeancePlanifieeModale } from '../shared/EditerSeancePlanifieeModale'
 import { DetailSeanceModale } from '../shared/DetailSeanceModale'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type Profile = Database['public']['Tables']['profiles']['Row']
 
@@ -279,7 +280,7 @@ function IdentiteProfesseur({ periode, taille = 46 }: { periode: PeriodeProfesse
           flexShrink: 0,
         }}
       >
-        {periode.professeur ? initiales(periode.professeur) : '?'}
+        <PhotoOuInitiales personne={periode.professeur} />
       </span>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
         <span className="brand-font" style={{ fontSize: 15, color: 'var(--ink)' }}>
@@ -405,7 +406,7 @@ function BlocPeriode({
             flexShrink: 0,
           }}
         >
-          {periode.professeur ? initiales(periode.professeur) : '?'}
+          <PhotoOuInitiales personne={periode.professeur} />
         </span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 160 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
@@ -487,7 +488,7 @@ function ProfesseurDeSeance({ professeur }: { professeur: Profile | null }) {
           flexShrink: 0,
         }}
       >
-        {initiales(professeur)}
+        <PhotoOuInitiales personne={professeur} />
       </span>
       <span
         className="prof-de-seance-nom"
@@ -683,7 +684,7 @@ function BlocClasseCollective({
             flexShrink: 0,
           }}
         >
-          {professeur ? initiales(professeur) : '?'}
+          <PhotoOuInitiales personne={professeur} />
         </span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 160 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
@@ -999,7 +1000,7 @@ export function DossierEtudiantVue({
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <span style={{ width: 54, height: 54, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 18, fontWeight: 800, flexShrink: 0 }}>
-            {initiales(etudiant)}
+            <PhotoOuInitiales personne={etudiant} />
           </span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
             {/* Nom du binôme dans l'en-tête du dossier (0062, demande client du 2026-09-22 :

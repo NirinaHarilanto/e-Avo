@@ -4,7 +4,6 @@ import { useClassesAvecMembres } from '../../hooks/useClassesAvecMembres'
 import { supabase } from '../../lib/supabaseClient'
 import { LABEL_NIVEAU_CLASSE, libelleCreneau, COULEUR_NIVEAU_CLASSE, periodeClasse, seancesRestantesClasse } from '../../lib/classesCollectif'
 import { useCreneauxClasses } from '../../hooks/useCreneauxClasses'
-import { initiales } from '../etudiants/DossierEtudiantVue'
 import { TagAucunCoursPlanifie } from '../etudiants/CarteListeEtudiant'
 import { PanneauPlanningClasse } from '../shared/PanneauPlanningClasse'
 import type { Database } from '../../types/database.types'
@@ -12,6 +11,7 @@ import { EnTetePage } from '../ui/EnTetePage'
 import { EtatVide } from '../ui/EtatVide'
 import { EtatChargement } from '../ui/Etats'
 import { boutonSecondaireStyle } from '../ui/Boutons'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type Profile = Database['public']['Tables']['profiles']['Row']
 
@@ -217,7 +217,7 @@ export function CoursCollectifsProfesseur() {
                             flexShrink: 0,
                           }}
                         >
-                          {initiales(etudiant)}
+                          <PhotoOuInitiales personne={etudiant} />
                         </span>
                         <span style={{ fontSize: 12.5, color: 'var(--ink)' }}>
                           {etudiant.prenom} {etudiant.nom}

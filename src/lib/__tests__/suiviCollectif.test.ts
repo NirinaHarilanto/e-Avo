@@ -24,7 +24,7 @@ function prospect(id: string, statut: 'prospect' | 'diagnostic_planifie' | 'diag
    `extra` permet de ne surcharger que ce qui compte pour chaque test (status suspendu, nom
    corrigé…) sans répéter les cinq champs à chaque fois. */
 function profilActif(id: string, prospectId: string, extra: Partial<{ prenom: string | null; nom: string | null; email: string | null; status: string }> = {}) {
-  return { id, prospect_id: prospectId, prenom: null, nom: null, email: null, status: 'approved', ...extra }
+  return { id, prospect_id: prospectId, prenom: null, nom: null, email: null, photo_path: null, status: 'approved', ...extra }
 }
 
 describe('construireSuiviCollectif', () => {

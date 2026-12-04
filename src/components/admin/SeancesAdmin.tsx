@@ -29,7 +29,6 @@ import { LegendeTypeSeance } from '../shared/LegendeTypeSeance'
 import { LignePrestation } from '../professeurs/PrestationsExternes'
 import { usePrestationsExternesEtablissement } from '../../hooks/usePrestationsExternes'
 import { Modale } from '../ui/Modale'
-import { initiales } from '../etudiants/DossierEtudiantVue'
 import { EnTetePage } from '../ui/EnTetePage'
 import { GrilleStats, Stat } from '../ui/Stat'
 import { boutonSecondaireStyle } from '../ui/Boutons'
@@ -42,6 +41,7 @@ import { ChampRecherche } from '../ui/BarreOutils'
 import { useProfileContext } from '../../context/ProfileContext'
 import { estLienReel, getJoinUrl } from '../../lib/visio'
 import { ajouterJours, lundiDeLaSemaine } from '../../lib/agenda'
+import { PhotoOuInitiales, type PersonneAvatar } from '../ui/PhotoOuInitiales'
 
 type Vue = 'semaine' | 'globale'
 
@@ -411,7 +411,7 @@ export function SeancesAdmin() {
                       id={prof.id}
                       libelle={`${prof.prenom} ${prof.nom}`}
                       compteur={nb}
-                      initiales={initiales(prof)}
+                      personne={prof}
                       coche={profsSelectionnes.has(prof.id)}
                       onBasculer={() => basculerPersonne(prof.id)}
                     />
@@ -433,7 +433,7 @@ export function SeancesAdmin() {
                       id={etu.id}
                       libelle={`${etu.prenom} ${etu.nom}`}
                       compteur={nb}
-                      initiales={initiales(etu)}
+                      personne={etu}
                       coche={etudiantsSelectionnes.has(etu.id)}
                       onBasculer={() => basculerPersonne(etu.id)}
                     />
@@ -554,7 +554,7 @@ function LigneFiltrePersonne({
   libelle,
   sousTitre,
   compteur,
-  initiales: initialesPersonne,
+  personne,
   coche,
   onBasculer,
 }: {
@@ -562,7 +562,9 @@ function LigneFiltrePersonne({
   libelle: string
   sousTitre?: string
   compteur?: number
-  initiales?: string
+  /* La personne entiere et non ses seules initiales : la pastille montre sa photo quand elle en
+     a une (2026-12-04). Absente pour les lignes qui ne designent personne (une classe). */
+  personne?: PersonneAvatar
   coche: boolean
   onBasculer: () => void
 }) {
@@ -583,9 +585,9 @@ function LigneFiltrePersonne({
       }}
     >
       <input id={`filtre-personne-${id}`} type="checkbox" checked={coche} onChange={onBasculer} style={{ flexShrink: 0 }} />
-      {initialesPersonne && (
+      {personne && (
         <span style={{ width: 26, height: 26, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 10, fontWeight: 800, flexShrink: 0 }}>
-          {initialesPersonne}
+          <PhotoOuInitiales personne={personne} />
         </span>
       )}
       <span style={{ display: 'flex', flexDirection: 'column', gap: 1, flexGrow: 1, minWidth: 0 }}>

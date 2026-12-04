@@ -15,6 +15,7 @@ import { Icone } from '../ui/Icones'
 import { FormulaireInvitation } from '../shared/FormulaireInvitation'
 import { PanneauSignature } from '../shared/PanneauSignature'
 import { PanneauTampon } from './PanneauTampon'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 /* Section « Profil HOC » — demande client du 2026-10-05, au même niveau de navigation que
    Contrats/Paiements/Facturation (voir AdminLayout.tsx). Deux blocs qui vivent ensemble ici
@@ -310,8 +311,7 @@ function EquipeAdmins() {
               style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '11px 14px', borderRadius: 11, border: '1px solid var(--border-soft)', background: 'var(--voile-doux, rgba(255,255,255,.03))' }}
             >
               <span style={{ width: 34, height: 34, borderRadius: 11, background: 'var(--accent-blue-gradient)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 12, fontWeight: 800, flexShrink: 0 }}>
-                {(admin.prenom?.[0] ?? '').toUpperCase()}
-                {(admin.nom?.[0] ?? '').toUpperCase()}
+                <PhotoOuInitiales personne={admin} />
               </span>
               <div style={{ flexGrow: 1, minWidth: 160 }}>
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)' }}>

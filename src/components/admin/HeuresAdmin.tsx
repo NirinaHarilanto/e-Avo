@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { AdminLayout } from '../layout/AdminLayout'
 import { useHeuresAdmin, type LigneHeures } from '../../hooks/useHeuresAdmin'
 import { useEtatsParcoursEtudiants, type EtatParcoursEtudiant } from '../../hooks/useEtatsParcoursEtudiants'
-import { initiales } from '../etudiants/DossierEtudiantVue'
 import { EnTetePage } from '../ui/EnTetePage'
 import { GrilleStats, Stat } from '../ui/Stat'
 import { Section } from '../ui/Section'
@@ -10,6 +9,7 @@ import { EtatVide } from '../ui/EtatVide'
 import { EtatChargement, EtatChargementStats } from '../ui/Etats'
 import { formaterHeures } from '../../lib/heures'
 import { jalonsAtteints, LIBELLE_JALON } from '../../lib/jalonsParcours'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 export function HeuresAdmin() {
   const { etudiants, professeurs, loading } = useHeuresAdmin()
@@ -117,7 +117,7 @@ function TableauHeures({
             return (
               <div key={profile.id} className="row-hl" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 6px', borderBottom: '1px solid var(--border-soft)' }}>
                 <span style={{ width: 27, height: 27, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 10, fontWeight: 800, flexShrink: 0 }}>
-                  {initiales(profile)}
+                  <PhotoOuInitiales personne={profile} />
                 </span>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flexGrow: 1, minWidth: 0 }}>
                   <span style={{ fontSize: 12, color: 'var(--ink)' }}>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { urlPhotoProfil } from '../../lib/photoProfil'
 
 export interface PersonneSelectionnable {
   id: string
@@ -7,6 +8,10 @@ export interface PersonneSelectionnable {
   /* Ligne secondaire de la suggestion (e-mail, classe d'origine…) — facultative. */
   detail?: string
   initiales?: string
+  /* Chemin de la photo de profil (`profiles.photo_path`, 2026-12-04) : la suggestion montre alors
+     le visage de la personne au lieu de ses initiales. L'appelant le passe quand il le connaît —
+     ce champ sert aussi à choisir des personnes qui n'ont pas de profil. */
+  photoPath?: string | null
 }
 
 /* Champ de sélection de personnes « à la Outlook » — demande client du 2026-10-30 : « il faut que
@@ -260,7 +265,7 @@ export function ChampSelectionPersonnes({
                   textAlign: 'left',
                 }}
               >
-                {personne.initiales && (
+                {(personne.initiales || personne.photoPath) && (
                   <span
                     style={{
                       width: 24,
@@ -276,7 +281,16 @@ export function ChampSelectionPersonnes({
                       flexShrink: 0,
                     }}
                   >
-                    {personne.initiales}
+                    {personne.photoPath ? (
+                      <img
+                        src={urlPhotoProfil(personne.photoPath) ?? ''}
+                        alt=""
+                        aria-hidden
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit', display: 'block' }}
+                      />
+                    ) : (
+                      personne.initiales
+                    )}
                   </span>
                 )}
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>

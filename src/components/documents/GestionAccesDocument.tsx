@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { useEtudiants } from '../../hooks/useEtudiants'
 import { useProfesseurs } from '../../hooks/useProfesseurs'
-import { initiales } from '../etudiants/DossierEtudiantVue'
 import type { Database } from '../../types/database.types'
 import { EtatChargement } from '../ui/Etats'
 import { Bouton } from '../ui/Boutons'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type DocumentPermission = Database['public']['Tables']['document_permissions']['Row']
 type Profile = Database['public']['Tables']['profiles']['Row']
@@ -76,7 +76,7 @@ export function GestionAccesDocument({ documentId }: { documentId: string }) {
               return (
                 <div key={perm.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}>
                   <span style={{ width: 26, height: 26, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 10, fontWeight: 800, flexShrink: 0 }}>
-                    {personne ? initiales(personne) : '?'}
+                    <PhotoOuInitiales personne={personne} />
                   </span>
                   <span style={{ flexGrow: 1, color: 'var(--ink)' }}>{personne ? `${personne.prenom} ${personne.nom}` : 'Personne inconnue'}</span>
                   <span style={{ color: 'var(--muted)' }}>{LABEL_NIVEAU[perm.niveau]}</span>

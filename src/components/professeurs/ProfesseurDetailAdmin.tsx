@@ -27,6 +27,7 @@ import { formaterMontant } from '../../lib/paiements'
 import { PrestationsExternes } from './PrestationsExternes'
 import { DetacherVisioEtablissement } from './DetacherVisioEtablissement'
 import { TimesheetsAdmin } from '../admin/TimesheetsAdmin'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 export function ProfesseurDetailAdmin() {
   const { id } = useParams<{ id: string }>()
@@ -65,7 +66,7 @@ export function ProfesseurDetailAdmin() {
             avant={<BoutonRetour onClick={() => navigate('/admin/professeurs')} label="Tous les professeurs" />}
             media={
               <span style={{ width: 54, height: 54, borderRadius: 999, background: 'var(--accent-blue-gradient)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 18, fontWeight: 800, flexShrink: 0 }}>
-                {initiales(detail.professeur)}
+                <PhotoOuInitiales personne={detail.professeur} />
               </span>
             }
             titre={`${detail.professeur.prenom} ${detail.professeur.nom}`}
@@ -192,6 +193,7 @@ export function ProfesseurDetailAdmin() {
                 libelle: `${e.eleve.prenom ?? ''} ${e.eleve.nom ?? ''}`.trim() || 'Sans nom',
                 detail: e.eleve.email ?? undefined,
                 initiales: initiales(e.eleve),
+                photoPath: e.eleve.photo_path,
               }))}
               onFermer={() => setAvisOuvert(false)}
             />
@@ -265,7 +267,7 @@ function LigneEleve({ eleveDuProfesseur }: { eleveDuProfesseur: EleveDuProfesseu
     <div className="card card-lift" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <span style={{ width: 38, height: 38, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 13, fontWeight: 800, flexShrink: 0 }}>
-          {initiales(eleve)}
+          <PhotoOuInitiales personne={eleve} />
         </span>
         <div style={{ flexGrow: 1, minWidth: 160 }}>
           <span className="brand-font" style={{ fontSize: 14, color: 'var(--ink)' }}>

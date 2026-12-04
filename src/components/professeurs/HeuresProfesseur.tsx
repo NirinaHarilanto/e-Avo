@@ -7,7 +7,6 @@ import { useBonusProfesseur, usePrestationsExtra } from '../../hooks/useBonusPro
 import { totalBonus } from '../../lib/bonusProfesseur'
 import { totauxExtra } from '../../lib/prestationsExtra'
 import { formaterMontant } from '../../lib/paiements'
-import { initiales } from '../etudiants/DossierEtudiantVue'
 import { EnTetePage } from '../ui/EnTetePage'
 import { GrilleStats, Stat } from '../ui/Stat'
 import { Section } from '../ui/Section'
@@ -20,6 +19,7 @@ import { PrestationsExternes } from './PrestationsExternes'
 import { TimesheetProfesseur } from './TimesheetProfesseur'
 import { HistoriqueBonusModale } from './HistoriqueBonusModale'
 import { HistoriqueExtraModale } from './HistoriqueExtraModale'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 export function HeuresProfesseur() {
   const { profile } = useProfileContext()
@@ -36,13 +36,17 @@ export function HeuresProfesseur() {
   const [extraOuvert, setExtraOuvert] = useState(false)
   const totauxDesExtras = totauxExtra(extras)
 
-  const parEtudiant = new Map<string, { prenom: string | null; nom: string | null; heures: number; seances: number }>()
+  /* `photo_path` est retenu au passage (2026-12-04) : la pastille de chaque ligne montre la photo
+     de l'élève quand il en a déposé une, et l'agrégation est le seul endroit où le profil complet
+     est encore sous la main. */
+  const parEtudiant = new Map<string, { prenom: string | null; nom: string | null; photo_path: string | null; heures: number; seances: number }>()
   for (const seance of seances) {
     if (seance.session.statut !== 'terminee') continue
     for (const inscription of seance.inscriptions) {
       const existant = parEtudiant.get(inscription.student_id) ?? {
         prenom: inscription.etudiant?.prenom ?? null,
         nom: inscription.etudiant?.nom ?? null,
+        photo_path: inscription.etudiant?.photo_path ?? null,
         heures: 0,
         seances: 0,
       }
@@ -142,7 +146,7 @@ export function HeuresProfesseur() {
                 {repartition.map(([studentId, ligne]) => (
                   <div key={studentId} className="row-hl" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 6px', borderBottom: '1px solid var(--border-soft)' }}>
                     <span style={{ width: 32, height: 32, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>
-                      {initiales({ prenom: ligne.prenom, nom: ligne.nom })}
+                      <PhotoOuInitiales personne={ligne} />
                     </span>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexGrow: 1, minWidth: 0 }}>
                       <span style={{ fontSize: 13, color: 'var(--ink)' }}>

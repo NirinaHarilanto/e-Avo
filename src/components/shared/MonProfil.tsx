@@ -53,9 +53,15 @@ export function MonProfil() {
         extra={
           <>
             {/* La photo reste au-dessus de la signature : c'est l'identité visible de la personne,
-                la signature est un outil de contrat. Proposée aux élèves seulement — demande
-                client du 2026-10-13 : elle sert à illustrer leur avis dans les témoignages. */}
-            {estEtudiant && <PanneauPhotoProfil profile={profile} onChange={rafraichirProfil} />}
+                la signature est un outil de contrat.
+                Ouverte aux TROIS rôles depuis le 2026-12-04, à la demande du client : « rajouter
+                la possibilité de rajouter une photo de profil à chaque étudiant, professeur et
+                admin dans le bloc informations personnelles dans leurs espaces personnels
+                respectifs ». Elle n'était proposée qu'aux élèves (2026-10-13), parce qu'elle ne
+                servait alors qu'à illustrer leur avis dans les témoignages ; elle remplace
+                désormais les initiales partout où une personne est représentée, et un professeur
+                comme un admin y apparaissent tout autant. */}
+            <PanneauPhotoProfil profile={profile} onChange={rafraichirProfil} />
             {!estAdmin && <PanneauSignature profile={profile} onChange={rafraichirProfil} />}
           </>
         }

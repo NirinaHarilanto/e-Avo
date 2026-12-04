@@ -47,6 +47,10 @@ export interface ProfilSuivi {
   prenom: string | null
   nom: string | null
   email: string | null
+  /* Photo de profil, quand la personne est déjà convertie et en a déposé une (2026-12-04) : la
+     pastille de la ligne la montre alors au lieu de ses initiales. Un prospect n'a pas de compte,
+     donc jamais de photo — c'est le cas de la plupart des lignes de cet écran. */
+  photo_path: string | null
   /* `'suspended'` : compte supprimé par l'admin (api/admin/supprimer-utilisateur.ts) — un
      soft-delete qui laisse la ligne `profiles` en place (l'historique financier en a besoin) mais
      retire la personne de toute liste active, dans toute l'application (`useEtudiants()` filtre
@@ -78,6 +82,8 @@ export interface LigneSuiviCollectif {
      n'existe qu'ensuite. */
   prospectId: string
   profilId: string | null
+  /* Reprise du profil quand il existe, pour l'avatar de la ligne. */
+  photoPath: string | null
   nom: string
   email: string | null
   etape: ProspectStatut
@@ -227,6 +233,7 @@ export function construireSuiviCollectif(donnees: {
       return {
         prospectId: prospect.id,
         profilId: profil?.id ?? null,
+        photoPath: profil?.photo_path ?? null,
         nom: nomComplet(prenom, nom),
         email,
         etape: prospect.statut,

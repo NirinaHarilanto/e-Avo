@@ -35,6 +35,7 @@ import { SessionsOraleAdmin } from './SessionsOraleAdmin'
 import { SuiviCollectifAdmin } from './SuiviCollectifAdmin'
 import { QuizPositionnementAdmin } from './QuizPositionnementAdmin'
 import { ChampDate } from '../ui/ChampDate'
+import { PhotoOuInitiales } from '../ui/PhotoOuInitiales'
 
 type Cohort = Database['public']['Tables']['cohorts']['Row']
 type Profile = Database['public']['Tables']['profiles']['Row']
@@ -476,7 +477,7 @@ function LigneVague({ cohorte, onChange }: { cohorte: Cohort; onChange: () => vo
               inscrits.map((etudiant) => (
                 <div key={etudiant.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{ width: 26, height: 26, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 10, fontWeight: 800, flexShrink: 0 }}>
-                    {initiales(etudiant)}
+                    <PhotoOuInitiales personne={etudiant} />
                   </span>
                   <span style={{ fontSize: 12.5, color: 'var(--ink)', flexGrow: 1, minWidth: 0 }}>
                     {etudiant.prenom} {etudiant.nom}
@@ -896,7 +897,7 @@ function ClassesVague({
                     return (
                       <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span style={{ width: 24, height: 24, borderRadius: 999, background: 'var(--voile, rgba(255,255,255,.06))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-blue)', fontSize: 10, fontWeight: 800, flexShrink: 0 }}>
-                          {initiales(etudiant)}
+                          <PhotoOuInitiales personne={etudiant} />
                         </span>
                         <span style={{ fontSize: 12.5, color: 'var(--ink)' }}>
                           {etudiant.prenom} {etudiant.nom}
@@ -1196,7 +1197,7 @@ export function DeplacerEtudiantsModale({
                       flexShrink: 0,
                     }}
                   >
-                    {initiales(etudiant)}
+                    <PhotoOuInitiales personne={etudiant} />
                   </span>
                   <span style={{ fontSize: 12.5, color: 'var(--ink)' }}>
                     {etudiant.prenom} {etudiant.nom}
@@ -1930,6 +1931,7 @@ function FormulaireClasse({
               libelle: `${e.profil.prenom ?? ''} ${e.profil.nom ?? ''}`.trim() || 'Sans nom',
               detail: e.origine,
               initiales: initiales(e.profil),
+              photoPath: e.profil.photo_path,
             }))}
             selection={elevesARejoindre}
             onChange={setElevesARejoindre}
