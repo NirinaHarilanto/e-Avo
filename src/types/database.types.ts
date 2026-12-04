@@ -724,7 +724,18 @@ export interface Database {
           created_at?: string
         }
         Update: Partial<Database['public']['Tables']['session_enrollments']['Insert']>
-        Relationships: []
+        /* Déclarée pour que `sessions.select('*, session_enrollments(*)')` se type : ce fichier
+           est tenu à la main, et `Relationships: []` partout empêchait toute jointure côté
+           types, alors que PostgREST la fait très bien (la clé étrangère existe depuis 0012). */
+        Relationships: [
+          {
+            foreignKeyName: 'session_enrollments_session_id_fkey'
+            columns: ['session_id']
+            isOneToOne: false
+            referencedRelation: 'sessions'
+            referencedColumns: ['id']
+          },
+        ]
       }
       demandes_forfait: {
         Row: {
@@ -1383,7 +1394,16 @@ export interface Database {
           created_at?: string
         }
         Update: Partial<Database['public']['Tables']['video_sessions']['Insert']>
-        Relationships: []
+        /* `session_id` est UNIQUE (0013) : une séance a au plus une visio, d'où `isOneToOne`. */
+        Relationships: [
+          {
+            foreignKeyName: 'video_sessions_session_id_fkey'
+            columns: ['session_id']
+            isOneToOne: true
+            referencedRelation: 'sessions'
+            referencedColumns: ['id']
+          },
+        ]
       }
       documents: {
         Row: {
