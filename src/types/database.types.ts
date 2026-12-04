@@ -665,7 +665,9 @@ export interface Database {
           modifie_par: string
           // 'reportee'/'absence_comptabilisee' (0085) : décision prise à la clôture d'une séance en
           // présence d'un absent, voir api/professeur/cloturer-seance.ts.
-          type_modification: 'reprogrammee' | 'annulee' | 'reportee' | 'absence_comptabilisee'
+          // 'presence_corrigee' (0178) : émargement repris APRÈS la clôture, voir
+          // api/professeur/corriger-presence.ts.
+          type_modification: 'reprogrammee' | 'annulee' | 'reportee' | 'absence_comptabilisee' | 'presence_corrigee'
           ancien_debut: string
           nouveau_debut: string | null
           ancienne_duree_minutes: number
@@ -683,7 +685,7 @@ export interface Database {
           session_id: string
           etablissement_id: string
           modifie_par: string
-          type_modification: 'reprogrammee' | 'annulee' | 'reportee' | 'absence_comptabilisee'
+          type_modification: 'reprogrammee' | 'annulee' | 'reportee' | 'absence_comptabilisee' | 'presence_corrigee'
           ancien_debut: string
           nouveau_debut?: string | null
           ancienne_duree_minutes: number

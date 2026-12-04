@@ -275,7 +275,16 @@ function FicheSeance({
         <LigneInfo label="Date et heure" valeur={new Date(seance.session.debut).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })} />
         <LigneInfo label="Durée" valeur={`${seance.session.duree_minutes} minutes`} />
         <LigneInfo label="Participants" valeur={professeur} />
-        {termine && <LigneInfo label="Présence" valeur={seance.enrollment.present ? 'Présent' : 'Absent'} />}
+        {/* Ce que le professeur ou l'administration a émargé — y compris après coup, depuis le
+            2026-12-04 (api/professeur/corriger-presence.ts) : l'élève lit ici la correction.
+            `present` à `null` n'est pas une absence : c'est un émargement jamais saisi (séances
+            d'avant 0011, dossiers repris à l'import), et l'afficher « Absent » accuserait à tort. */}
+        {termine && (
+          <LigneInfo
+            label="Présence"
+            valeur={seance.enrollment.present == null ? 'Non renseignée' : seance.enrollment.present ? 'Présent' : 'Absent'}
+          />
+        )}
         {aVenir && seance.video && (seance.video.provider === 'jitsi' || seance.video.provider === 'google_meet') && (
           <BoutonRejoindreVisio lien={getJoinUrl(seance.video)} fournisseur={seance.video.provider} variante="primaire" />
         )}

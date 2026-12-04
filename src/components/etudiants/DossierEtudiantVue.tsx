@@ -1574,6 +1574,10 @@ export function DossierEtudiantVue({
           eleves={duoPartenaire ? [etudiant, duoPartenaire] : [etudiant]}
           video={seanceEnDetail.video}
           onFermer={() => setSeanceEnDetail(null)}
+          /* Un émargement corrigé depuis la fiche peut avoir rendu ou retiré une heure : le
+             dossier se relit, sans quoi la tuile « Heures suivies » juste derrière le pop-up
+             resterait sur l'ancien chiffre. */
+          onModifiee={onDossierChange}
         />
       )}
 

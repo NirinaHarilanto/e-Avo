@@ -473,6 +473,8 @@ export function SeancesAdmin() {
           eleves={seanceOuverte.inscriptions.map((i) => i.etudiant)}
           video={seanceOuverte.video}
           onFermer={() => setSeanceOuverteId(null)}
+          /* L'émargement corrigé dans la fiche change la ligne du tableau derrière elle. */
+          onModifiee={recharger}
           actions={
             seanceOuverte.session.statut === 'planifiee' ? (
               <button onClick={() => setEditionOuverte(true)} style={boutonSecondaireStyle}>

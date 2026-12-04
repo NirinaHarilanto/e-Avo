@@ -11,6 +11,7 @@ import { BadgeStatutSeance } from './BadgeStatutSeance'
 import { CompteRenduAffichage } from './CompteRenduAffichage'
 import { BoutonRejoindreVisio } from './BoutonRejoindreVisio'
 import { SectionRepliable } from './SectionRepliable'
+import { PresenceSeance } from './PresenceSeance'
 
 type Session = Database['public']['Tables']['sessions']['Row']
 type Profile = Database['public']['Tables']['profiles']['Row']
@@ -25,6 +26,9 @@ interface DetailSeanceModaleProps {
   /* Actions propres à l'appelant (modifier, annuler, clôturer…) : la fiche décrit la séance,
      elle ne décide pas de ce qu'on a le droit d'en faire. */
   actions?: ReactNode
+  /* Appelé quand la fiche a modifié la séance (un émargement corrigé) : l'écran qui l'a ouverte
+     doit relire ses propres listes, les heures ayant pu bouger. */
+  onModifiee?: () => void
 }
 
 /* Intitulés rendus plus visibles dans cette fiche précisément — demande client du 2026-09-23 :
@@ -48,12 +52,25 @@ function Bloc({ titre, children }: { titre: string; children: ReactNode }) {
    terminée, résultat de l'enquête de satisfaction de l'étudiant si disponible ». Partagée par
    l'espace admin et l'espace professeur pour que les deux voient exactement la même chose ; ce
    que chacun a le droit de lire est tranché par la RLS, pas par un filtre d'affichage. */
-export function DetailSeanceModale({ session, professeur, eleves, video, onFermer, actions }: DetailSeanceModaleProps) {
-  const { detail, loading } = useDetailSeance(session.id)
+export function DetailSeanceModale({ session, professeur, eleves, video, onFermer, actions, onModifiee }: DetailSeanceModaleProps) {
+  const { detail, loading, recharger } = useDetailSeance(session.id)
   const lienVisio = video ? getJoinUrl(video) : null
   const debut = new Date(session.debut)
 
-  const nomsEleves = eleves.map((e) => nomEleveInscrit(e))
+  /* Les inscrits lus PAR LA FICHE font foi dès qu'ils arrivent ; la liste reçue de l'appelant ne
+     sert qu'à remplir l'instant du chargement. Signalé par le client le 2026-12-04 : la
+     professeure Patricia voyait les élèves de sa séance de 10h, l'administration lisait « Aucun
+     élève inscrit » sur la même séance. L'écran admin chargeait les inscriptions de tout
+     l'établissement d'un bloc, et PostgREST s'arrête à 1000 lignes (1739 en base) : les plus
+     récentes manquaient. La cause est corrigée à la source (lireToutesLesLignes), mais une fiche
+     qui lit SA séance ne pouvait plus se tromper ainsi, quelle que soit la taille de la base. */
+  const inscriptions = detail?.inscriptions ?? null
+  const nomsEleves = inscriptions
+    ? inscriptions.map((i) => nomEleveInscrit(i.etudiant))
+    : eleves.map((e) => nomEleveInscrit(e))
+  const inscriptionsType = inscriptions
+    ? inscriptions.map((i) => ({ etudiant: i.etudiant }))
+    : eleves.map((etudiant) => ({ etudiant }))
 
   /* Titre « Détail de la séance », et non « Événement de l'agenda de <prénom> » — signalé par le
      client le 2026-10-20, capture à l'appui : ce prénom était celui de la personne CONNECTÉE, pas
@@ -74,7 +91,7 @@ export function DetailSeanceModale({ session, professeur, eleves, video, onFerme
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <LigneInfo accent label="Professeur" valeur={professeur ? `${professeur.prenom} ${professeur.nom}` : 'Non attribué'} />
           <LigneInfo accent label={nomsEleves.length > 1 ? 'Étudiants' : 'Étudiant'} valeur={nomsEleves.join(', ') || 'Aucun élève inscrit'} />
-          <LigneInfo accent label="Type" valeur={libelleTypeSeance(session.type, eleves.map((etudiant) => ({ etudiant })))} />
+          <LigneInfo accent label="Type" valeur={libelleTypeSeance(session.type, inscriptionsType)} />
           <LigneInfo accent label="Durée" valeur={formaterMinutes(session.duree_minutes)} />
           {/* Quel compte Google héberge la réunion et a donc envoyé les invitations (0107) :
               celui du professeur en règle générale. L'administration ne recevant plus ces
@@ -89,6 +106,22 @@ export function DetailSeanceModale({ session, professeur, eleves, video, onFerme
         )}
 
         {loading && <EtatChargement lignes={2} hauteur={40} />}
+
+        {/* L'émargement, et sa correction après coup — demande client du 2026-12-04 : « il
+            faudrait que sur le pop-up, les étudiants concernés par la séance soient visibles et
+            leur présence soit modifiable par le professeur concerné et l'admin même si la séance
+            est clôturée ». Le même composant sert la carte du professeur, pour que les deux
+            écrans posent les mêmes cases et appellent la même route. */}
+        {!loading && session.statut === 'terminee' && inscriptions && (
+          <PresenceSeance
+            session={session}
+            inscriptions={inscriptions}
+            onChange={() => {
+              recharger()
+              onModifiee?.()
+            }}
+          />
+        )}
 
         {/* Repliée par défaut (demande client du 2026-10-13, « c'est à l'utilisateur de le
             déplier manuellement ») uniquement quand il y a quelque chose à déplier — sans
