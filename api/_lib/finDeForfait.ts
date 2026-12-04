@@ -123,10 +123,15 @@ export async function mesurerParcours(
   }
 
   const [{ data: forfaits }, { data: debits }] = await Promise.all([
-    serviceClient.from('packages').select('total_heures').eq('student_id', studentId),
+    serviceClient.from('packages').select('total_heures, clos_le').eq('student_id', studentId),
     serviceClient.from('hour_ledger').select('heures').eq('student_id', studentId).eq('type_ecriture', 'debit_etudiant'),
   ])
-  const total = (forfaits ?? []).reduce((somme, f) => somme + Number(f.total_heures), 0)
+  /* Un forfait SOLDÉ (`clos_le`) appartient à un programme que l'élève a quitté — exclu du total
+     pour la même raison qu'en heures.ts (totalHeuresCumulees) : sans ce filtre, un élève tout
+     juste repassé d'un collectif à l'individuel (api/admin/changer-type-cours.ts) voit ses
+     anciens forfaits collectifs clos décider à tort qu'il peut, ou ne peut pas, changer de type
+     de cours une seconde fois — c'est justement CETTE route qui lit `mesurerParcours`. */
+  const total = (forfaits ?? []).reduce((somme, f) => (f.clos_le == null ? somme + Number(f.total_heures) : somme), 0)
   const consommees = (debits ?? []).reduce((somme, d) => somme + Number(d.heures), 0)
   return { forfait: total > 0 ? total : null, consommees }
 }

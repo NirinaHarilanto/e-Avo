@@ -104,19 +104,26 @@ export default async function handler(request: Request): Promise<Response> {
       })
     }
 
-    /* Le forfait COURANT : le dernier souscrit, celui que la fiche affiche (`packages[0]`, trié
-       du plus récent au plus ancien par useDossierEtudiant). */
+    /* Le forfait COURANT : le plus récent qui n'a pas été soldé (`clos_le`), celui que la fiche
+       affiche (`forfaitCourant`, src/lib/heures.ts). PAS le dernier souscrit sans condition : un
+       élève tout juste repassé du collectif à l'individuel (api/admin/changer-type-cours.ts)
+       n'a alors QUE des forfaits collectifs clos — les prendre en compte écrirait un volume sur
+       un programme qu'il a quitté, ou pire, le seul qu'on trouve serait un artefact sans rapport
+       avec ce qu'il suit aujourd'hui (incident Larissa RAOELIMBOLOLONA, 2026-12-04 : 96h de
+       forfait affichées, somme de trois classes collectives closes, pour une élève qui n'a
+       encore aucun forfait individuel). */
     const { data: forfait } = await serviceClient
       .from('packages')
       .select('id, total_heures, type_programme')
       .eq('student_id', studentId)
       .eq('etablissement_id', etablissementId)
+      .is('clos_le', null)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
     if (!forfait) {
       return Response.json(
-        { error: 'Cet élève n’a aucun forfait : choisissez-lui un programme avant d’en fixer le volume.' },
+        { error: 'Cet élève n’a aucun forfait actif : choisissez-lui un programme avant d’en fixer le volume.' },
         { status: 400 },
       )
     }

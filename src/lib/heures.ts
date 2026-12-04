@@ -23,12 +23,33 @@ export function formaterMinutes(minutes: number | null | undefined): string {
    (DossierEtudiantVue.tsx pour les heures restantes), l'autre non (le même fichier pour la jauge
    « Heures suivies », qui ne regardait que le DERNIER forfait souscrit — « 18 / 10 h » plutôt que
    « 18 / 30 h » pour un élève ayant consommé 18 h sur 20 puis prolongé de 10 h). */
-export function totalHeuresCumulees(packages: { total_heures: number }[]): number {
-  return packages.reduce((somme, p) => somme + p.total_heures, 0)
+export function totalHeuresCumulees(packages: { total_heures: number; clos_le?: string | null }[]): number {
+  /* Un forfait SOLDÉ (`clos_le`, 0146/0150) appartient à un programme que l'élève a QUITTÉ — une
+     classe de niveau dépassée, ou le type de cours d'avant un changement (api/admin/changer-type-
+     cours.ts). Le compter ici referait ressurgir l'incident du 2026-11-30 sous une autre forme :
+     repéré le 2026-12-04 sur Larissa RAOELIMBOLOLONA, passée du collectif à l'individuel — ses
+     TROIS forfaits collectifs clos (3 × 32 h, d'autant de classes quittées) s'additionnaient en
+     « forfait » de 96 h pour un parcours individuel qui n'en a encore aucun. Une prolongation
+     ORDINAIRE, elle, ne clôt jamais le forfait qu'elle prolonge (clos_le y reste null) : ce
+     filtre ne touche donc jamais le cas qu'il faut garder cumulé. */
+  return packages.reduce((somme, p) => (p.clos_le == null ? somme + p.total_heures : somme), 0)
 }
 
-export function heuresRestantes(packages: { total_heures: number }[], heuresConsommees: number): number {
+export function heuresRestantes(
+  packages: { total_heures: number; clos_le?: string | null }[],
+  heuresConsommees: number,
+): number {
   return Math.max(0, totalHeuresCumulees(packages) - heuresConsommees)
+}
+
+/** Le forfait EN COURS d'un élève hors parcours collectif : le plus récent qui n'a pas été soldé
+ * (`clos_le`). PAS `packages[0]` seul — c'était la même faute que ci-dessus, trouvée aux trois
+ * mêmes endroits (DossierEtudiantVue.tsx, EtudiantsAdmin.tsx, CompleterDossierEtudiant.tsx) : la
+ * fiche de Larissa affichait le Montant, l'Échéance et le bouton « Modifier » d'un forfait
+ * collectif clos depuis le 2026-12-01, qui ne la concerne plus. `packages` arrive déjà trié du
+ * plus récent au plus ancien (useDossierEtudiant.ts) : le premier non clos EST le bon. */
+export function forfaitCourant<T extends { clos_le?: string | null }>(packages: T[]): T | null {
+  return packages.find((p) => p.clos_le == null) ?? null
 }
 
 /* Parcours arrivé à son terme ? C'est ce qui déclenche l'invitation à déposer un avis
@@ -70,7 +91,7 @@ export interface ParcoursMesure {
  * précédentes (signalé par le client le 2026-11-30, capture à l'appui). Deux écrans affichant
  * deux chiffres pour le même élève, c'est toujours l'un des deux qui a tort. */
 export function mesurerParcoursAffiche(params: {
-  packages: { total_heures: number }[]
+  packages: { total_heures: number; clos_le?: string | null }[]
   /** Forfait de la vague en cours, quand l'élève en suit une. */
   heuresForfaitVague?: number | null
   heuresConsommees: number
@@ -88,7 +109,10 @@ export function mesurerParcoursAffiche(params: {
        (un élève qui vient d'y entrer), que le coalescing laisse passer telle quelle. Ce repli ne
        sert qu'à un appelant qui n'aurait pas renseigné le champ du tout. */
     consommees: params.heuresConsommeesClasse ?? params.heuresConsommees,
-    total: params.heuresForfaitVague ?? params.packages[0]?.total_heures ?? 0,
+    /* Repli sur la classe : la première souscription encore OUVERTE, jamais une close — un
+       forfait collectif soldé par un changement de type de cours (comme celui de Larissa) ne
+       doit pas prêter son volume à une classe qu'il ne couvre plus. */
+    total: params.heuresForfaitVague ?? forfaitCourant(params.packages)?.total_heures ?? 0,
     porteeClasse: true,
   }
 }

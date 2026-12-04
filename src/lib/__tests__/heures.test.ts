@@ -6,6 +6,7 @@ import {
   heuresRestantes,
   forfaitEntierementConsomme,
   mesurerParcoursAffiche,
+  forfaitCourant,
 } from '../heures'
 
 describe('formaterHeures', () => {
@@ -61,6 +62,47 @@ describe('totalHeuresCumulees', () => {
     const packages = [{ total_heures: 10 }, { total_heures: 20 }]
     expect(totalHeuresCumulees(packages)).not.toBe(packages[0].total_heures)
     expect(totalHeuresCumulees(packages)).toBe(30)
+  })
+
+  /* Incident du 2026-12-04, capture à l'appui : la fiche de Larissa RAOELIMBOLOLONA, repassée du
+     collectif à l'individuel (api/admin/changer-type-cours.ts), annonçait un forfait de 96h —
+     la somme de TROIS forfaits collectifs clos, chacun d'une classe qu'elle avait quittée,
+     alors qu'elle n'a encore souscrit aucun forfait individuel. Un forfait SOLDÉ (`clos_le`)
+     appartient à un programme abandonné : il ne doit jamais rejoindre ce total. */
+  it('ignore les forfaits soldés — ils appartiennent à un programme quitté', () => {
+    const troisCollectifsClos = [
+      { total_heures: 32, clos_le: '2026-12-01T08:52:06Z' },
+      { total_heures: 32, clos_le: '2026-11-23T08:00:44Z' },
+      { total_heures: 32, clos_le: '2026-11-23T07:25:37Z' },
+    ]
+    expect(totalHeuresCumulees(troisCollectifsClos)).toBe(0)
+  })
+
+  it('cumule les forfaits ouverts et ignore seulement les clos', () => {
+    const packages = [
+      { total_heures: 10, clos_le: null },
+      { total_heures: 20, clos_le: '2026-11-01T00:00:00Z' },
+      { total_heures: 5 }, // `clos_le` omis : traité comme ouvert, cas des anciennes lignes.
+    ]
+    expect(totalHeuresCumulees(packages)).toBe(15)
+  })
+})
+
+describe('forfaitCourant', () => {
+  it('rend le plus récent forfait OUVERT, pas simplement le plus récent souscrit', () => {
+    const packages = [
+      { id: 'recent-clos', total_heures: 32, clos_le: '2026-12-01T08:52:06Z' },
+      { id: 'ancien-ouvert', total_heures: 20, clos_le: null },
+    ]
+    expect(forfaitCourant(packages)?.id).toBe('ancien-ouvert')
+  })
+
+  it('rend null quand tous les forfaits sont clos — cas de Larissa entre deux programmes', () => {
+    const packages = [
+      { id: 'a', total_heures: 32, clos_le: '2026-12-01T08:52:06Z' },
+      { id: 'b', total_heures: 32, clos_le: '2026-11-23T08:00:44Z' },
+    ]
+    expect(forfaitCourant(packages)).toBeNull()
   })
 })
 

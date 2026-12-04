@@ -18,6 +18,7 @@ import {
   totalHeuresCumulees as calculerTotalHeuresCumulees,
   heuresRestantes as calculerHeuresRestantes,
   mesurerParcoursAffiche,
+  forfaitCourant,
 } from '../../lib/heures'
 import { RecapitulatifDiagnostic } from '../prospects/FormulaireDiagnosticCall'
 import type { Database } from '../../types/database.types'
@@ -866,7 +867,10 @@ export function DossierEtudiantVue({
     duoPartenaire,
   } = dossier
   const { creneaux: creneauxClasses } = useCreneauxClasses()
-  const forfait = packages[0] ?? null
+  /* Le plus récent forfait OUVERT — jamais `packages[0]` seul, qui ramènerait un forfait soldé
+     par un changement de type de cours (incident Larissa, 2026-12-04) : « Montant », « Échéance »
+     et « Modifier » se seraient appliqués à un programme qu'elle a quitté. */
+  const forfait = forfaitCourant(packages)
   /* Restant et progression se calculent sur le CUMUL des forfaits, pas seulement le dernier
      souscrit — un ajout de forfait (0061) additionne des heures à un total déjà entamé, il ne
      remplace jamais le précédent. */

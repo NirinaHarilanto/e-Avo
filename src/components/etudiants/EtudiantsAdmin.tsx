@@ -25,7 +25,7 @@ import { useProfileContext } from '../../context/ProfileContext'
 import { PanneauInformationsDuo, informationsPersonnellesCompletes } from '../shared/InformationsPersonnelles'
 import { SupprimerCompte } from '../shared/SupprimerCompte'
 import { SyntheseComptesRendus } from '../shared/SyntheseComptesRendus'
-import { heuresRestantes as calculerHeuresRestantes, mesurerParcoursAffiche, totalHeuresCumulees } from '../../lib/heures'
+import { heuresRestantes as calculerHeuresRestantes, mesurerParcoursAffiche, totalHeuresCumulees, forfaitCourant } from '../../lib/heures'
 import { MettreEnPauseCompte } from './MettreEnPauseCompte'
 import { PanneauRelances } from '../shared/Relances'
 import { EnquetesParcoursAffichage } from '../shared/EnquetesParcoursAffichage'
@@ -308,7 +308,8 @@ function DossierPanel({
 
   const periodesActuelles = dossier.periodesActuelles
   const professeursAttribues = periodesActuelles.map((p) => p.professeur).filter((p): p is NonNullable<typeof p> => p !== null)
-  const forfait = dossier.packages[0] ?? null
+  /* Le plus récent forfait OUVERT, pas simplement le plus récent créé (voir heures.ts). */
+  const forfait = forfaitCourant(dossier.packages)
   const { etudiant } = dossier
   const heuresRestantes = calculerHeuresRestantes(dossier.packages, dossier.heuresConsommees)
   /* Les heures DANS LA PORTÉE de l'élève — classe pour un collectif, dossier entier sinon : la

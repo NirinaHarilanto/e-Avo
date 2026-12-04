@@ -54,7 +54,10 @@ export function useEtatsParcoursEtudiants(studentIds: string[]) {
       await Promise.all([
         /* `id` et `cohort_class_id` en plus du total : ils rattachent les reprises d'antériorité
            (0140) à leur classe, ces écritures n'ayant aucune séance derrière elles. */
-        supabase.from('packages').select('id, student_id, total_heures, cohort_class_id, type_programme').in('student_id', studentIds),
+        supabase
+          .from('packages')
+          .select('id, student_id, total_heures, cohort_class_id, type_programme, clos_le')
+          .in('student_id', studentIds),
         supabase.from('student_hours_summary').select('student_id, heures_consommees').in('student_id', studentIds),
         supabase.from('cohort_enrollments').select('student_id, cohort_id, cohort_class_id').in('student_id', studentIds),
         /* Une JOINTURE plutôt que deux étapes. On lisait d'abord les identifiants de toutes les
@@ -172,7 +175,12 @@ export function useEtatsParcoursEtudiants(studentIds: string[]) {
 
     const totalForfaits = new Map<string, number>()
     for (const forfait of forfaits ?? []) {
-      if (!forfait.student_id) continue
+      /* Un forfait SOLDÉ (`clos_le`) appartient à un programme que l'élève a quitté — une classe
+         dépassée, ou le type de cours d'avant un changement (api/admin/changer-type-cours.ts).
+         Le compter ici referait, pour la liste Étudiants, le défaut trouvé le 2026-12-04 sur la
+         fiche de Larissa : trois forfaits collectifs clos (96h) annoncés comme son forfait
+         individuel, qui n'en a encore aucun. */
+      if (!forfait.student_id || forfait.clos_le != null) continue
       totalForfaits.set(forfait.student_id, (totalForfaits.get(forfait.student_id) ?? 0) + Number(forfait.total_heures))
     }
     const consommeesTotal = new Map((resumes ?? []).map((r) => [r.student_id, Number(r.heures_consommees)]))

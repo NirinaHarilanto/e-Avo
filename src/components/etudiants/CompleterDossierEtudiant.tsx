@@ -13,7 +13,7 @@ import {
   synthetiser,
   type ReponsesDiagnostic,
 } from '../../lib/diagnostic'
-import { formaterHeures } from '../../lib/heures'
+import { formaterHeures, forfaitCourant } from '../../lib/heures'
 import { formaterMontant, statutReglement } from '../../lib/paiements'
 import { jourDansFuseauEtablissement } from '../../lib/etablissement'
 import { CreerForfait } from './CreerForfait'
@@ -69,9 +69,9 @@ export function CompleterDossierEtudiant({
   const { dossier, loading, recharger } = useDossierEtudiant(studentId)
   const { evaluations, recharger: rechargerNiveaux } = useNiveauxEtudiant(studentId)
 
-  /* Le forfait courant est `packages[0]` (le plus récent), comme partout ailleurs dans le
-     dossier — voir EtudiantsAdmin.tsx. */
-  const forfait = dossier?.packages[0] ?? null
+  /* Le forfait courant est le plus récent qui n'a pas été soldé (`clos_le`, voir heures.ts) —
+     jamais `packages[0]` seul, qui ramènerait un forfait d'un programme déjà quitté. */
+  const forfait = forfaitCourant(dossier?.packages ?? [])
 
   /* La ligne de paiement du forfait, si elle existe déjà. Elle décide de DEUX choses : l'état
      affiché par le bloc 2, et la cible passée à la fenêtre de paiement — ouvrir en
