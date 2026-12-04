@@ -43,6 +43,7 @@ function correspond(ligne: Ligne, filtres: Record<string, unknown>): boolean {
     // Les filtres portant sur la table jointe (`sessions.statut`…) sont posés par le test lui-même
     // en ne fournissant que des lignes déjà conformes : les ignorer ici garde le faux client lisible.
     if (colonne.includes('.') || colonne.endsWith('>=')) return true
+    if (colonne.endsWith('!=')) return ligne[colonne.slice(0, -2)] !== valeur
     if (Array.isArray(valeur)) return valeur.includes(ligne[colonne])
     return ligne[colonne] === valeur
   })
@@ -61,6 +62,10 @@ function clientFactice() {
           },
           is(colonne: string, valeur: unknown) {
             filtres[colonne] = valeur
+            return chainon
+          },
+          neq(colonne: string, valeur: unknown) {
+            filtres[`${colonne}!=`] = valeur
             return chainon
           },
           in(colonne: string, valeur: unknown) {
@@ -423,6 +428,50 @@ describe('api/admin/changer-type-cours — rattachement à la vague', () => {
       requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }),
     )
     expect(reponse.status).toBe(400)
+  })
+
+  /* Le défaut du 2026-12-04 : Shaïna Amod-khan et Koloina Razanajatovo, passées en collectif,
+     avaient disparu de « Mes étudiants » chez le professeur qui venait de les accueillir.
+     L'insertion dans `cohort_enrollments` déclenche `propager_professeur_a_l_inscription`
+     (0075), qui ouvre à l'élève une affectation active avec le professeur de sa nouvelle classe
+     — c'est ELLE qui le rend visible côté professeur, le collectif n'ayant pas de plomberie
+     séparée. La clôture qui suivait la refermait aussitôt : une seule ligne en base, ouverte et
+     fermée le même jour. */
+  it('n’efface pas l’affectation que la classe rejointe vient d’ouvrir', async () => {
+    base.cohort_classes = [
+      { id: 'classe-1', nom: 'CLASSE 1', niveau: 'intermediate', cohort_id: 'vague-1', teacher_id: 'prof-collectif' },
+    ]
+    base.teacher_assignments = [
+      /* Ce que le trigger de 0075 vient de poser, simulé ici : le faux client n'a pas de triggers. */
+      { id: 'aff-classe', student_id: 'eleve-1', teacher_id: 'prof-collectif', date_fin: null },
+    ]
+    const reponse = await handler(
+      requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }),
+    )
+    expect(reponse.status).toBe(200)
+    expect(base.teacher_assignments[0].date_fin).toBeNull()
+  })
+
+  it('clôt bien l’affectation d’un AUTRE professeur au passage', async () => {
+    base.cohort_classes = [
+      { id: 'classe-1', nom: 'CLASSE 1', niveau: 'intermediate', cohort_id: 'vague-1', teacher_id: 'prof-collectif' },
+    ]
+    base.teacher_assignments = [
+      { id: 'aff-ancienne', student_id: 'eleve-1', teacher_id: 'prof-individuel', date_fin: null },
+      { id: 'aff-classe', student_id: 'eleve-1', teacher_id: 'prof-collectif', date_fin: null },
+    ]
+    await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1', cohortClassId: 'classe-1' }))
+    const parId = Object.fromEntries(base.teacher_assignments.map((a) => [a.id, a]))
+    expect(parId['aff-ancienne'].date_fin).not.toBeNull()
+    expect(parId['aff-ancienne'].motif_changement).toBe('Passage en cours collectif')
+    expect(parId['aff-classe'].date_fin).toBeNull()
+  })
+
+  /* Sans classe, aucun professeur n'est repris derrière : la clôture reste intégrale, comme avant. */
+  it('clôt toutes les affectations quand la vague n’a pas de classe', async () => {
+    base.teacher_assignments = [{ id: 'aff-1', student_id: 'eleve-1', teacher_id: 'prof-individuel', date_fin: null }]
+    await handler(requete({ studentId: 'eleve-1', cible: 'collectif', cohortId: 'vague-1' }))
+    expect(base.teacher_assignments[0].date_fin).not.toBeNull()
   })
 
   /* Une vague sans aucune classe reste rattachable : la classe se régularise ensuite. */

@@ -132,6 +132,9 @@ export default async function handler(request: Request): Promise<Response> {
        la requête vient d'un navigateur, et rien n'y garantit qu'elles appartiennent bien à
        l'établissement de l'admin. */
     let vagueRejointe: { nom: string; classe: string | null } | null = null
+    /* Le professeur de la classe rejointe, quand il y en a un. Voir la clôture d'affectation plus
+       bas : c'est lui qu'il ne faut PAS déclarer ancien professeur de l'élève. */
+    let professeurDeLaClasse: string | null = null
     if (cible === 'collectif') {
       if (!body.cohortId) {
         return Response.json({ error: 'Choisissez la vague d’arrivée.' }, { status: 400 })
@@ -149,13 +152,17 @@ export default async function handler(request: Request): Promise<Response> {
       if (body.cohortClassId) {
         const { data: classe } = await serviceClient
           .from('cohort_classes')
-          .select('id, nom, niveau, cohort_id')
+          .select('id, nom, niveau, cohort_id, teacher_id')
           .eq('id', body.cohortClassId)
           .maybeSingle()
         if (!classe || classe.cohort_id !== vague.id) {
           return Response.json({ error: 'Cette classe n’appartient pas à la vague choisie.' }, { status: 400 })
         }
         nomClasse = classe.nom || classe.niveau
+        /* Retenu pour la clôture d'affectation plus bas : l'inscription qui suit va faire ouvrir
+           à l'élève une affectation active avec CE professeur (trigger de 0075), et il ne faut
+           surtout pas la refermer dans la foulée. */
+        professeurDeLaClasse = classe.teacher_id
       }
 
       /* Le message d'un trigger (capacité de la classe, 0074) est déjà rédigé pour l'admin :
@@ -196,8 +203,23 @@ export default async function handler(request: Request): Promise<Response> {
     if (cible === 'collectif') {
       /* `date_fin` est un jour, dans le fuseau de l'établissement et non celui du serveur — même
          précaution qu'api/admin/retirer-professeur.ts (0039). Le `.is('date_fin', null)` rend
-         l'écriture idempotente : un second appel ne réécrit pas une clôture déjà posée. */
-      const { error } = await serviceClient
+         l'écriture idempotente : un second appel ne réécrit pas une clôture déjà posée.
+
+         LE PROFESSEUR DE LA CLASSE REJOINTE EST ÉPARGNÉ. L'insertion dans `cohort_enrollments`
+         plus haut déclenche `propager_professeur_a_l_inscription` (0075), qui vient justement
+         d'ouvrir à l'élève une affectation active avec le professeur de sa nouvelle classe —
+         c'est elle qui le fait apparaître dans « Mes étudiants » côté professeur, le collectif
+         n'ayant pas de plomberie séparée. Sans ce `neq`, la clôture ci-dessous la refermait dans
+         la foulée, et l'élève disparaissait de l'espace du professeur qui l'accueillait.
+         Constaté en production le 2026-12-04 sur Shaïna Amod-khan (invisible pour Ashley
+         MAHONJO) et Koloina Razanajatovo : une seule ligne d'affectation chacune, ouverte et
+         fermée le même jour, `date_debut = date_fin = 2026-11-30`.
+
+         Le cas « le même professeur avant et après » est couvert sans rien de plus :
+         `synchroniser_professeur_classe` ne touche à rien quand l'affectation active pointe déjà
+         vers lui, et le `neq` la laisse donc ouverte — ce qui est exact, il reste son
+         professeur, désormais au titre de la classe. */
+      const cloture = serviceClient
         .from('teacher_assignments')
         .update({
           date_fin: jourDansFuseauEtablissement(),
@@ -205,6 +227,7 @@ export default async function handler(request: Request): Promise<Response> {
         })
         .eq('student_id', eleve.id)
         .is('date_fin', null)
+      const { error } = await (professeurDeLaClasse ? cloture.neq('teacher_id', professeurDeLaClasse) : cloture)
       if (error) {
         return Response.json({ error: 'La clôture de l’affectation de professeur a échoué.' }, { status: 500 })
       }
