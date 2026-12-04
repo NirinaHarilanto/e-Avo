@@ -303,10 +303,23 @@ export default async function handler(request: Request): Promise<Response> {
          planifiées sous l'ancienne règle. Le cache de `hotePour` borne le coût au nombre de
          professeurs concernés, pas au nombre de séances. */
       const hoteSeance = await hotePour(seance.teacher_id)
-      /* `organisateur_email` absent = ligne antérieure à son introduction : hôte inconnu, donc
-         traitée comme à déménager. Le passage suivant la trouvera conforme (l'adresse est écrite
-         au même moment), l'opération reste donc idempotente malgré ce doute initial. */
-      const chezLeBonHote = Boolean(visio?.organisateur_email) && visio?.organisateur_email === hoteSeance?.googleEmail
+      /* DÉMÉNAGER N'A DE SENS QUE VERS L'AGENDA PROPRE D'UN PROFESSEUR. L'établissement n'est
+         qu'un REPLI de `integrationHoteReunion` quand le professeur n'a rien connecté : y
+         transporter un événement déjà existant ne rapproche de la règle 0107 en rien, et coûte
+         une création d'événement plus une invitation renvoyée à tout le monde.
+         Sans cette distinction, 24 séances à venir ne pouvaient plus jamais être conformes le
+         2026-12-04 : leur professeur avait changé, le nouveau n'avait aucun compte Google, et
+         l'hôte attendu retombait donc sur l'établissement — qui ne possédait pas leur événement.
+         Chaque passage les reprenait, échouait sur le quota Google, et renvoyait aux participants
+         une invitation identique. Le réalignement ne s'arrêtait jamais.
+         `organisateur_email` absent est encore traité comme à déménager, mais seulement quand un
+         professeur est l'hôte attendu : hôte inconnu contre hôte connu, le doute mérite un
+         passage. L'adresse est écrite dans la même opération, donc le suivant trouve la séance
+         conforme — l'ensemble reste idempotent. */
+      const chezLeBonHote =
+        hoteSeance?.type === 'professeur'
+          ? Boolean(visio?.organisateur_email) && visio?.organisateur_email === hoteSeance.googleEmail
+          : true
       if (visio && visio.provider !== 'stub' && conforme(visio.room_ref, cible) && chezLeBonHote) continue
       if (!tempsRestant()) {
         restant += 1
@@ -411,15 +424,23 @@ export default async function handler(request: Request): Promise<Response> {
             continue
           }
           nonDeplacees.push({ id: seance.id, raison })
+          /* L'événement n'est retouché que si le lien a VRAIMENT changé : `sendUpdates=all` fait
+             partir une invitation à chaque modification, et reposer un lien identique ne ferait
+             que réécrire aux participants pour rien. Un lien inchangé est donc compté comme
+             synchronisé — il l'est, par le passage qui l'a posé — et l'écran n'ira pas demander
+             à l'admin de prévenir des gens qui ont déjà la bonne adresse. */
           rapport.push({
             table: 'video_sessions',
             id: seance.id,
             fournisseur: cible,
-            calendrier: await poser(
-              await hoteParEmail(visio?.organisateur_email ?? null),
-              visio?.google_event_id ?? null,
-              lienDeSecours,
-            ),
+            calendrier:
+              lienDeSecours === lienExistant
+                ? 'mis a jour'
+                : await poser(
+                    await hoteParEmail(visio?.organisateur_email ?? null),
+                    visio?.google_event_id ?? null,
+                    lienDeSecours,
+                  ),
           })
         }
         continue

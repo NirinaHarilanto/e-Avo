@@ -44,13 +44,16 @@ const creerEvenementVisio = vi.fn(async () => {
 })
 
 let compteur = 0
+/* L'hôte ATTENDU de la séance. Par défaut l'établissement, parce que le professeur de ces 24
+   séances n'avait aucun compte Google connecté — c'est le repli de `integrationHoteReunion`. */
+let hoteAttendu: { type: 'etablissement' | 'professeur'; googleEmail: string; accessToken: string } =
+  HOTE_ETABLISSEMENT
 
 vi.mock('../../_lib/google.js', () => ({
   domaineVisio: () => DOMAINE,
   nouveauLienVisio: () => `${DOMAINE}/hocsalle${(compteur += 1)}`,
   integrationDeLEtablissement: async () => HOTE_ETABLISSEMENT,
-  /* Le professeur de la séance n'a rien connecté : l'hôte attendu retombe sur l'établissement. */
-  integrationHoteReunion: async () => HOTE_ETABLISSEMENT,
+  integrationHoteReunion: async () => hoteAttendu,
   /* Le compte qui porte réellement l'événement, retrouvé depuis `organisateur_email`. */
   integrationPersonnelleDeLaPersonne: async (_client: unknown, profileId: string) =>
     profileId === HOTE_ANCIEN_PROFESSEUR.profileId ? HOTE_ANCIEN_PROFESSEUR : null,
@@ -137,6 +140,18 @@ function seance() {
   }
 }
 
+/* Une séance dont la salle Jitsi a DÉJÀ été posée par un passage précédent, l'événement étant
+   resté dans l'agenda de l'ancien professeur. */
+function salleDejaDonnee() {
+  return {
+    session_id: 'seance-1',
+    provider: 'jitsi',
+    room_ref: `${DOMAINE}/hocdejadonnee`,
+    google_event_id: 'event-ancien',
+    organisateur_email: 'fanry@gmail.com',
+  }
+}
+
 async function appeler() {
   const reponse = await handler(new Request('https://hoc.test/api/admin/realigner-visios', { method: 'POST' }))
   return (await reponse.json()) as {
@@ -155,6 +170,7 @@ beforeEach(() => {
   creerEvenementVisio.mockClear()
   creationRefusee = true
   compteur = 0
+  hoteAttendu = HOTE_ETABLISSEMENT
   base = {
     sessions: [seance()],
     video_sessions: [
@@ -209,22 +225,36 @@ describe('realigner-visios — Google refuse de recréer l’événement', () =>
     expect(upserts.at(-1)?.organisateur_email).toBe('fanry@gmail.com')
   })
 
-  it('réutilise une salle déjà conforme plutôt que d’en tirer une nouvelle à chaque passage', async () => {
-    base.video_sessions = [
-      {
-        session_id: 'seance-1',
-        provider: 'jitsi',
-        room_ref: `${DOMAINE}/hocdejadonnee`,
-        google_event_id: 'event-ancien',
-        organisateur_email: 'fanry@gmail.com',
-      },
-    ]
+  it('laisse tranquille une séance déjà conforme dont l’hôte attendu est le seul repli', async () => {
+    /* LE RÉALIGNEMENT DOIT POUVOIR S'ARRÊTER. L'établissement n'est que le repli de l'hôte quand
+       le professeur n'a rien connecté : exiger qu'il POSSÈDE l'événement rendait ces séances
+       éternellement non conformes, et chaque passage les reprenait pour rien. */
+    base.video_sessions = [salleDejaDonnee()]
 
-    await appeler()
+    const corps = await appeler()
 
-    /* Retirer au sort ici condamnerait la salle que les participants viennent de recevoir. */
+    expect(creerEvenementVisio).not.toHaveBeenCalled()
+    expect(upserts).toEqual([])
+    expect(modifications).toEqual([])
+    expect(corps.basculees).toBe(0)
+    expect(corps.restant).toBe(0)
+  })
+
+  it('réutilise la salle déjà donnée et ne renotifie personne quand le déménagement reste dû', async () => {
+    /* Là le déménagement a un vrai destinataire : le professeur de la séance a désormais son
+       propre agenda (0107), l'événement vit encore ailleurs. La séance est donc reprise — mais
+       sans retirer au sort une salle neuve, ce qui condamnerait celle que les participants
+       viennent de recevoir, et sans réécrire l'événement, ce qui leur renverrait une invitation
+       identique. */
+    hoteAttendu = { type: 'professeur', googleEmail: 'rado@gmail.com', accessToken: 'jeton-rado' }
+    base.video_sessions = [salleDejaDonnee()]
+
+    const corps = await appeler()
+
+    expect(creerEvenementVisio).toHaveBeenCalled()
     expect(upserts.at(-1)?.room_ref).toBe(`${DOMAINE}/hocdejadonnee`)
-    expect(modifications[0].lienVisio).toBe(`${DOMAINE}/hocdejadonnee`)
+    expect(modifications).toEqual([])
+    expect(corps.nonDeplacees).toEqual([{ id: 'seance-1', raison: QUOTA }])
   })
 
   it('déménage normalement l’événement dès que Google l’accepte de nouveau', async () => {
