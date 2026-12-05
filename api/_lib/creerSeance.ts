@@ -182,10 +182,10 @@ export async function creerVisioconference(serviceClient: ServiceClient, params:
            ferait apparaître son adresse deux fois sur la fiche Google. Les élèves, eux, sont
            toujours invités — ce sont eux qui doivent recevoir la convocation. */
         emailsInvites: participants.emails.filter((email) => email !== hote.googleEmail),
-        /* Jitsi quel que soit le type de cours : depuis 0107, l'hôte est le compte Google
-           PERSONNEL du professeur — un Gmail gratuit, chez qui une réunion Meet laisse les élèves
-           sans compte Google à la porte et se coupe peu après son début. Voir FournisseurVisio. */
-        fournisseur: 'jitsi',
+        /* RÈGLE D'OR DU CLIENT : Google Meet pour un cours individuel et pour un duo, Jitsi pour
+           un cours collectif. Le duo n'est pas un type à part en base — c'est une séance
+           `individuel` à deux inscrits — et suit donc la même branche. Voir FournisseurVisio. */
+        fournisseur: params.type === 'collectif' ? 'jitsi' : 'google_meet',
       })
       await serviceClient.from('video_sessions').insert({
         session_id: params.sessionId,
@@ -209,6 +209,11 @@ export async function creerVisioconference(serviceClient: ServiceClient, params:
   /* GOOGLE EST TOMBÉ — LA SÉANCE GARDE QUAND MÊME UN LIEN OUVRABLE. Une salle Jitsi ne demande
      RIEN à Google : son adresse est tirée au sort ici même (`nouveauLienVisio`). Ce qui se perd
      sans Calendar, c'est l'événement d'agenda et l'invitation automatique — pas la salle.
+
+     JITSI MÊME POUR UN COURS INDIVIDUEL, ici et seulement ici : un lien Meet ne peut NAÎTRE que
+     sur un événement Calendar, donc sans Google il n'y en a aucun à distribuer. La règle d'or
+     n'est pas contredite, elle est momentanément inapplicable — et
+     api/admin/realigner-visios.ts repasse la séance sur Meet dès que Google répond de nouveau.
 
      Jusqu'au 2026-12-04, cet échec écrivait `provider: 'stub'` avec l'identifiant de la séance en
      guise de lien : `estLienReel()` le rejette, donc AUCUN bouton « Rejoindre » n'apparaissait,

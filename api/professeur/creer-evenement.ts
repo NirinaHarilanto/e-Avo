@@ -113,9 +113,10 @@ export default async function handler(request: Request): Promise<Response> {
               debut: debutIso,
               dureeMinutes,
               emailsInvites,
-              /* L'hôte est ici le compte personnel du professeur (`integrationHoteReunion`
-                 ci-dessus) : Jitsi, comme pour ses cours. Voir FournisseurVisio. */
-              fournisseur: 'jitsi',
+              /* Meet, comme pour un rendez-vous créé par l'administration : la règle d'or ne
+                 réserve Jitsi qu'aux réunions COLLECTIVES, et un rendez-vous n'en est pas une.
+                 Voir FournisseurVisio. */
+              fournisseur: 'google_meet',
             })
             await serviceClient.from('evenements_admin').update({ google_event_id: eventId, lien_meet: lienVisio }).eq('id', evenement.id)
             await noterErreurHote(serviceClient, hote, null)

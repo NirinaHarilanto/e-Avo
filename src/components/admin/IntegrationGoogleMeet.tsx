@@ -45,10 +45,11 @@ export function IntegrationGoogleMeet() {
     charger()
   }, [charger])
 
-  /* Rattrapage des réunions à venir planifiées sous une règle antérieure : cours restés sur Google
-     Meet alors qu'ils passent tous par Jitsi depuis le 2026-12-04, réunions hébergées par
+  /* Rattrapage des réunions à venir planifiées sous une règle antérieure : cours individuels
+     restés sur Jitsi, réunions collectives restées sur Meet, réunions hébergées par
      l'établissement alors que leur professeur a désormais son propre compte (0107), ou liens
-     pointant vers une instance Jitsi abandonnée. Déclenché à la main plutôt qu'automatiquement, parce que l'opération renvoie
+     pointant vers une instance Jitsi abandonnée. Déclenché à la main plutôt qu'automatiquement,
+     parce que l'opération renvoie
      une invitation à jour à chaque participant concerné — ce n'est pas quelque chose qui doit
      partir sans que personne l'ait décidé. */
   /* Le serveur ne traite qu'une partie des réunions par appel, autant que sa durée d'exécution le
@@ -298,11 +299,10 @@ export function IntegrationGoogleMeet() {
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: 0, lineHeight: 1.6 }}>
                 <strong style={{ color: 'var(--ink)' }}>Réunions déjà planifiées.</strong> Celles qui restent à venir
-                peuvent encore utiliser l’ancien service — un cours sur Google Meet, alors que les cours passent
-                désormais tous par Jitsi — ou être hébergées par ce compte alors que le professeur a désormais le sien.
-                Ce bouton remet chacune sur le bon service,{' '}
-                <strong>déplace les cours vers l’agenda de leur professeur</strong> et renvoie l’invitation à jour à ses
-                participants.
+                peuvent encore utiliser l’ancien service — un cours individuel sur Jitsi, un cours collectif sur Meet
+                — ou être hébergées par ce compte alors que le professeur a désormais le sien. Ce bouton remet chacune
+                sur le bon service, <strong>déplace les cours vers l’agenda de leur professeur</strong> et renvoie
+                l’invitation à jour à ses participants.
               </p>
               {bascule.resultat && <MessageSucces>{bascule.resultat}</MessageSucces>}
               <button
@@ -360,10 +360,11 @@ export function IntegrationGoogleMeet() {
             ajoutez-vous aux participants au moment de la créer : rien ne vous y inscrit automatiquement.
           </p>
           <MessageInfo>
-            Les cours passent par Jitsi : le lien s’ouvre tel quel, sans aucun compte à créer ni à connecter. Google
-            Meet n’est conservé que pour les réunions organisées par ce compte-ci — appels de diagnostic, rendez-vous et
-            créneaux de test. Pour celles-là, demandez à vos invités d’ouvrir le lien en étant connectés à l’adresse qui
-            a reçu l’invitation : ils entrent alors directement.
+            Les cours individuels et les duos passent par Google Meet, comme les appels de diagnostic et les
+            rendez-vous : demandez à vos élèves d’ouvrir le lien en étant connectés à l’adresse e-mail qui a reçu
+            l’invitation, ils entrent alors directement. Un élève qui n’a pas de compte Google peut quand même
+            rejoindre, mais le professeur devra l’accepter depuis la réunion. Les cours collectifs et les tests oraux,
+            eux, restent sur Jitsi : le lien s’ouvre sans aucun compte.
           </MessageInfo>
         </div>
       </div>

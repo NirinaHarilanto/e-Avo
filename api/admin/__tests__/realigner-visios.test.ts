@@ -43,6 +43,13 @@ const creerEvenementVisio = vi.fn(async () => {
   return { eventId: 'event-neuf', lienVisio: `${DOMAINE}/hocneuf`, fournisseur: 'jitsi' as const }
 })
 
+/* Par défaut l'événement n'est plus atteignable et Google ne rend aucun lien Meet : c'est l'état
+   des 24 séances de l'incident de quota, celles qui avaient changé de professeur. Les deux tests
+   de la fin les remettent à l'état courant — événement en place, Meet accordé — pour vérifier la
+   règle d'or elle-même. */
+let evenementEstAccessible = false
+let lienMeetObtenu: string | null = null
+
 let compteur = 0
 /* L'hôte ATTENDU de la séance. Par défaut l'établissement, parce que le professeur de ces 24
    séances n'avait aucun compte Google connecté — c'est le repli de `integrationHoteReunion`. */
@@ -57,8 +64,8 @@ vi.mock('../../_lib/google.js', () => ({
   /* Le compte qui porte réellement l'événement, retrouvé depuis `organisateur_email`. */
   integrationPersonnelleDeLaPersonne: async (_client: unknown, profileId: string) =>
     profileId === HOTE_ANCIEN_PROFESSEUR.profileId ? HOTE_ANCIEN_PROFESSEUR : null,
-  evenementAccessible: async () => false,
-  lienMeetDeLEvenement: async () => null,
+  evenementAccessible: async () => evenementEstAccessible,
+  lienMeetDeLEvenement: async () => lienMeetObtenu,
   creerEvenementVisio: (...args: unknown[]) => creerEvenementVisio(...(args as [])),
   modifierEvenementVisio: async (
     hote: { accessToken: string },
@@ -127,12 +134,17 @@ function clientFactice() {
 
 const { default: handler } = await import('../realigner-visios.js')
 
+/* COLLECTIF : c'est le type que la règle d'or vise sur Jitsi, donc celui dont un lien Google Meet
+   résiduel déclenche la reprise que ces tests exercent. L'incident de quota du 2026-12-04 ne
+   dépendait pas du type — il portait sur des séances ayant changé de professeur — mais il faut
+   bien une séance NON CONFORME pour l'atteindre, et depuis le 2026-12-05 un cours individuel sur
+   Meet est, lui, parfaitement conforme. */
 function seance() {
   return {
     id: 'seance-1',
     debut: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
     duree_minutes: 60,
-    type: 'individuel',
+    type: 'collectif',
     statut: 'planifiee',
     teacher_id: 'prof-rado',
     cohort_class_id: null,
@@ -156,6 +168,7 @@ async function appeler() {
   const reponse = await handler(new Request('https://hoc.test/api/admin/realigner-visios', { method: 'POST' }))
   return (await reponse.json()) as {
     basculees: number
+    versMeet: number
     versJitsi: number
     restant: number
     nonDeplacees: { id: string; raison: string }[]
@@ -169,6 +182,8 @@ beforeEach(() => {
   upserts.length = 0
   creerEvenementVisio.mockClear()
   creationRefusee = true
+  evenementEstAccessible = false
+  lienMeetObtenu = null
   compteur = 0
   hoteAttendu = HOTE_ETABLISSEMENT
   base = {
@@ -265,5 +280,79 @@ describe('realigner-visios — Google refuse de recréer l’événement', () =>
     expect(corps.nonDeplacees).toEqual([])
     expect(upserts.at(-1)?.google_event_id).toBe('event-neuf')
     expect(upserts.at(-1)?.organisateur_email).toBe('admin@harionlineclub.com')
+  })
+})
+
+/* LA RÈGLE D'OR, DU CÔTÉ DU RATTRAPAGE. C'est cette route qui a fait passer 279 cours individuels
+ * à venir sur Jitsi le 2026-12-04, et c'est elle qui doit les ramener. Le fournisseur visé suit le
+ * TYPE DE COURS — voir aussi api/_lib/__tests__/regleFournisseurVisio.test.ts, pour la création. */
+describe('realigner-visios — le fournisseur visé suit le type de cours', () => {
+  it('ramène un cours individuel sur Google Meet et laisse le collectif sur Jitsi', async () => {
+    /* L'état réel au 2026-12-05 : l'événement est en place dans l'agenda du bon hôte, et Google
+       accorde le Meet qu'on lui demande d'y attacher. */
+    evenementEstAccessible = true
+    lienMeetObtenu = 'https://meet.google.com/neu-fabc-xyz'
+    base.sessions = [
+      { ...seance(), id: 'cours-individuel', type: 'individuel' },
+      { ...seance(), id: 'cours-collectif', type: 'collectif' },
+    ]
+    base.video_sessions = [
+      {
+        session_id: 'cours-individuel',
+        provider: 'jitsi',
+        room_ref: `${DOMAINE}/hocindividuel`,
+        google_event_id: 'event-individuel',
+        organisateur_email: 'admin@harionlineclub.com',
+      },
+      {
+        session_id: 'cours-collectif',
+        provider: 'jitsi',
+        room_ref: `${DOMAINE}/hoccollectif`,
+        google_event_id: 'event-collectif',
+        organisateur_email: 'admin@harionlineclub.com',
+      },
+    ]
+
+    const corps = await appeler()
+
+    /* Le collectif est DÉJÀ conforme : il ne doit pas être touché, sinon chaque passage
+       redistribuerait une salle neuve à des participants qui ont déjà la bonne. */
+    expect(upserts.map((u) => u.session_id)).toEqual(['cours-individuel'])
+    expect(upserts[0].provider).toBe('google_meet')
+    expect(upserts[0].room_ref).toBe('https://meet.google.com/neu-fabc-xyz')
+    expect(corps.versMeet).toBe(1)
+    expect(corps.versJitsi).toBe(0)
+    /* L'événement n'est pas recréé : le Meet est attaché à celui qui existe déjà. */
+    expect(creerEvenementVisio).not.toHaveBeenCalled()
+    expect(upserts[0].google_event_id).toBe('event-individuel')
+  })
+
+  it('n’annonce jamais Google Meet sur une adresse Jitsi quand la recréation échoue', async () => {
+    /* Un cours individuel visé sur Meet, dont l'événement doit être recréé chez un autre hôte —
+       et Google refuse, quota épuisé. Le lien de secours est forcément une salle Jitsi : un lien
+       Meet ne peut naître que sur un événement Calendar. Annoncer « google_meet » par-dessus
+       afficherait « Rejoindre Google Meet » sur un bouton qui ouvre Jitsi, et laisserait la séance
+       non conforme à chaque passage — chacun retirant au sort une salle de plus, qui condamne
+       celle que les participants viennent de recevoir. */
+    base.sessions = [{ ...seance(), type: 'individuel' }]
+    base.video_sessions = [
+      {
+        session_id: 'seance-1',
+        provider: 'jitsi',
+        room_ref: `${DOMAINE}/hocancienne`,
+        google_event_id: 'event-ancien',
+        organisateur_email: 'fanry@gmail.com',
+      },
+    ]
+    hoteAttendu = { type: 'professeur', googleEmail: 'rado@gmail.com', accessToken: 'jeton-rado' }
+
+    const corps = await appeler()
+
+    const ecrit = upserts.at(-1)
+    expect(ecrit?.provider).toBe('jitsi')
+    expect(String(ecrit?.room_ref).startsWith(DOMAINE)).toBe(true)
+    expect(corps.nonDeplacees).toEqual([{ id: 'seance-1', raison: QUOTA }])
+    expect(corps.versMeet).toBe(0)
+    expect(corps.versJitsi).toBe(1)
   })
 })

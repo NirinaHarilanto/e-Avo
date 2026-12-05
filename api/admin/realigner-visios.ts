@@ -24,23 +24,21 @@ const PREFIXE_MEET = 'https://meet.google.com/'
 /**
  * Réaligne les réunions en cours et à venir sur les règles en vigueur, au nombre de deux :
  *
- *  - le FOURNISSEUR : Jitsi pour tout ce qu'héberge le compte personnel d'un professeur — donc
- *    TOUS les cours depuis 0107 — et pour les réunions collectives ; Google Meet seulement pour
- *    ce qu'héberge le compte Workspace de l'établissement. Voir `FournisseurVisio` dans
- *    `_lib/google.ts` ;
+ *  - le FOURNISSEUR : Google Meet pour l'individuel et le duo (appels diagnostic, cours,
+ *    rendez-vous d'agenda), Jitsi pour le collectif (cours collectifs, sessions de test oral) —
+ *    voir `FournisseurVisio` dans `_lib/google.ts` ;
  *  - l'HÔTE, depuis 0107 : la réunion d'un cours doit vivre dans l'agenda Google du PROFESSEUR qui
  *    le donne, pas dans celui de l'établissement. Les séances planifiées avant ce changement sont
  *    donc recréées chez le professeur et retirées de l'agenda de l'établissement, pour que ce soit
  *    lui qui invite ses élèves et que l'admin cesse d'être destinataire d'office.
  *
- * HISTOIRE DE CETTE ROUTE, parce qu'elle explique ce qu'elle rattrape. Le 2026-10-07, tout est
- * passé à Jitsi : l'établissement vivait sur un Gmail gratuit, et Meet y refusait les élèves sans
- * compte Google. Le 2026-10-09, le passage à Google Workspace a fait revenir l'individuel sur
- * Meet. Mais 0107 a aussitôt déplacé les cours dans l'agenda du PROFESSEUR, dont le compte est
- * resté un Gmail personnel : la condition qui justifiait Meet n'était donc plus remplie pour eux,
- * sans que personne le remarque. 275 séances à venir étaient encore sur Meet le 2026-12-04, et le
- * client signalait des déconnexions au bout de cinq minutes. D'où le retour à Jitsi pour tout ce
- * qu'héberge un professeur — et cette route pour régénérer les réunions déjà planifiées.
+ * HISTOIRE DE CETTE ROUTE, parce qu'elle explique ce qu'elle rattrape. Deux fois le code est
+ * passé à « tout Jitsi » — le 2026-10-07, l'établissement vivant alors sur un Gmail gratuit, puis
+ * le 2026-12-04, au motif que l'hôte d'un cours est le Gmail personnel de son professeur (0107).
+ * Deux fois la règle d'or du client a ramené l'individuel et le duo sur Meet, le 2026-10-09 puis
+ * le 2026-12-05 — cette dernière fois après qu'une professeure a vu TOUS ses cours individuels
+ * devenir des liens Jitsi. Cette route est l'outil de bascule : à chaque changement de règle,
+ * c'est elle qui rattrape les réunions déjà planifiées sous l'ancienne.
  *
  * Elle reste aussi l'outil de secours d'origine : si l'instance Jitsi configurée change
  * (`VISIO_DOMAINE`), les réunions encore sur l'ancienne sont régénérées au passage.
@@ -290,11 +288,10 @@ export default async function handler(request: Request): Promise<Response> {
 
     for (const seance of seancesConcernees.values()) {
       const visio = visioParSeance.get(seance.id) ?? null
-      /* Jitsi pour TOUS les cours, collectifs comme individuels : l'hôte d'une séance est le
-         compte Google personnel du professeur depuis 0107, et Meet y laisse dehors les élèves
-         sans compte Google avant de couper la réunion. C'est ce passage qui rattrape les 275
-         séances à venir restées sur Meet au 2026-12-04. Voir FournisseurVisio. */
-      const cible: FournisseurVisio = 'jitsi'
+      /* La règle d'or : Meet pour l'individuel et le duo, Jitsi pour le collectif. C'est ce
+         passage qui rattrape les 279 séances individuelles à venir restées sur Jitsi au
+         2026-12-05 — celles qu'une professeure a signalées. Voir FournisseurVisio. */
+      const cible: FournisseurVisio = seance.type === 'collectif' ? 'jitsi' : 'google_meet'
 
       /* Hôte attendu = le professeur de la séance dès qu'il a connecté son compte (0107). Résolu
          AVANT le test de conformité, parce qu'il en fait désormais partie : une réunion dont le
@@ -407,12 +404,23 @@ export default async function handler(request: Request): Promise<Response> {
              participants viennent de recevoir. */
           const raison = erreur instanceof Error ? erreur.message : 'Recréation impossible.'
           const lienExistant = visio?.room_ref ?? null
-          const lienDeSecours = lienExistant && conforme(lienExistant, cible) ? lienExistant : nouveauLienVisio()
+          const reutilisable = Boolean(lienExistant) && conforme(lienExistant, cible)
+          const lienDeSecours = reutilisable ? (lienExistant as string) : nouveauLienVisio()
+          /* LE FOURNISSEUR SUIT LE LIEN RÉELLEMENT ÉCRIT, JAMAIS LA CIBLE. `nouveauLienVisio()`
+             rend toujours une salle Jitsi — un lien Meet ne peut naître que sur un événement
+             Calendar, et c'est précisément sa création qui vient d'échouer. Écrire
+             `provider: 'google_meet'` sur une adresse Jitsi afficherait « Rejoindre Google Meet »
+             sur un bouton qui ouvre Jitsi, et laisserait la séance non conforme à chaque passage
+             — chacun retirant au sort une salle neuve, qui condamne celle que les participants
+             viennent de recevoir. Le cas n'existait pas tant que la cible était Jitsi pour tous
+             les cours (du 2026-12-04 au 2026-12-05) ; il redevient atteignable dès que
+             l'individuel repasse sur Meet. */
+          const fournisseurEcrit: FournisseurVisio = reutilisable ? cible : 'jitsi'
           const { error } = await serviceClient.from('video_sessions').upsert(
             {
               session_id: seance.id,
               room_ref: lienDeSecours,
-              provider: cible,
+              provider: fournisseurEcrit,
               statut: 'planifiee',
               google_event_id: visio?.google_event_id ?? null,
               organisateur_email: visio?.organisateur_email ?? null,
@@ -432,7 +440,7 @@ export default async function handler(request: Request): Promise<Response> {
           rapport.push({
             table: 'video_sessions',
             id: seance.id,
-            fournisseur: cible,
+            fournisseur: fournisseurEcrit,
             calendrier:
               lienDeSecours === lienExistant
                 ? 'mis a jour'

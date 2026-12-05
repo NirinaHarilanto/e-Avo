@@ -25,7 +25,7 @@ export function Confidentialite() {
         </ul>
       </BlocLegal>
 
-      <BlocLegal titre="Intégration Google Calendar et visioconférence Jitsi">
+      <BlocLegal titre="Intégration Google Calendar et visioconférence">
         <p>
           Lorsqu'un professeur ou un administrateur connecte son compte Google, l'application crée un
           événement dans son agenda Google pour chaque séance planifiée. Les élèves et le professeur
@@ -33,10 +33,14 @@ export function Confidentialite() {
           qui porte le lien de visioconférence.
         </p>
         <p>
-          La visioconférence elle-même est assurée par Jitsi Meet, et non par Google : rejoindre une
-          séance ne demande donc aucun compte. Le lien est le seul élément transmis à ce service ;
-          nous ne lui communiquons ni votre nom, ni votre adresse e-mail, et le nom que vous saisissez
-          en entrant dans la salle reste entre les participants de la séance.
+          La visioconférence elle-même est assurée par deux services, selon le type de séance. Les
+          cours individuels et en duo, les appels de diagnostic et les rendez-vous se tiennent sur
+          Google Meet : la réunion est créée avec l'événement d'agenda, et vous la rejoignez depuis
+          l'adresse e-mail à laquelle l'invitation a été envoyée. Les cours collectifs et les tests
+          oraux se tiennent sur Jitsi Meet, un service indépendant de Google : rejoindre ne demande
+          alors aucun compte, le lien est le seul élément transmis à ce service, nous ne lui
+          communiquons ni votre nom ni votre adresse e-mail, et le nom que vous saisissez en entrant
+          dans la salle reste entre les participants de la séance.
         </p>
         <p>
           Côté Google, nous n'accédons qu'aux événements que nous créons nous-mêmes : nous ne lisons pas

@@ -24,9 +24,11 @@ export function ConditionsUtilisation() {
       <BlocLegal titre="Cours et visioconférence">
         <p>
           Les séances sont planifiées par l'établissement ou le professeur selon le forfait souscrit.
-          Chaque séance reçoit un lien de visioconférence Jitsi, qui s'ouvre dans le navigateur sans
-          qu'aucun compte ne soit nécessaire. Quand un compte Google est connecté côté établissement,
-          la séance est également inscrite à l'agenda et les participants reçoivent une invitation.
+          Chaque séance reçoit un lien de visioconférence : Google Meet pour un cours individuel ou
+          en duo, Jitsi pour un cours collectif — ce dernier s'ouvrant dans le navigateur sans
+          qu'aucun compte ne soit nécessaire. Quand un compte Google est connecté, côté professeur ou
+          côté établissement, la séance est également inscrite à l'agenda et les participants
+          reçoivent une invitation.
           Une séance reprogrammée ou annulée met à jour l'agenda et prévient les participants.
         </p>
       </BlocLegal>

@@ -6,17 +6,20 @@ import type { Database } from '../types/database.types.js'
 type VideoSession = Database['public']['Tables']['video_sessions']['Row']
 
 /* Interface unique de visioconférence, appelée partout où un lien « Rejoindre » est affiché.
-   Trois fournisseurs coexistent :
+   Trois fournisseurs coexistent en base :
 
-   - `jitsi` : le fournisseur actuel. Choisi le 2026-10-07 parce que Google Meet, lorsque la
-     réunion est hébergée par un compte Gmail gratuit (celui de l'établissement), REFUSE l'accès
-     à quiconque n'est pas connecté à un compte Google. Or une partie des élèves de HOC n'en ont
-     pas. Jitsi n'exige aucun compte : le lien s'ouvre dans le navigateur, point. `room_ref`
-     contient le lien complet.
-   - `google_meet` : ancien fournisseur, conservé pour les séances créées avant la bascule et
-     dont le lien n'a pas été régénéré. Le lien reste valide pour qui a un compte Google.
-   - `stub` : aucune visio réelle n'a pu être créée. Le lien reste factice, les séances déjà
-     créées ainsi le gardent jusqu'à ce qu'un admin le régénère depuis la page Séances. */
+   - `google_meet` : cours INDIVIDUEL et DUO, et réunions de l'administration (appel diagnostic,
+     rendez-vous, événement d'agenda). C'est la règle d'or du client. `room_ref` contient le lien
+     complet.
+   - `jitsi` : cours COLLECTIF et test oral collectif — le lien s'ouvre sans aucun compte. Sert
+     aussi de repli à tout ce que Google refuse de créer : une salle Jitsi est tirée au sort ici
+     même, elle ne demande rien à Google. `room_ref` contient le lien complet.
+   - `stub` : aucune visio réelle n'a pu être créée. Plus jamais écrit depuis le 2026-12-04 — le
+     repli pose désormais une vraie salle — mais des séances passées le portent encore, et
+     `estLienReel()` les reconnaît comme dépourvues de lien.
+
+   LE CHOIX DU FOURNISSEUR NE SE FAIT PAS ICI, mais côté serveur : voir `FournisseurVisio` dans
+   api/_lib/google.ts, qui porte la règle, ses deux exceptions et son histoire. */
 
 /* Instance Jitsi utilisée pour les cours. CE N'EST PAS `meet.jit.si` : l'instance officielle exige
    depuis 2024 qu'un modérateur AUTHENTIFIÉ (compte 8x8/Google) arrive en premier, sinon tout le

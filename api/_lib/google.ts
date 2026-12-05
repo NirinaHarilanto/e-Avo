@@ -16,35 +16,35 @@ export function nouveauLienVisio(): string {
 }
 
 /**
- * Fournisseur de visioconférence d'une réunion donnée. Deux valeurs, et le choix suit UNE seule
- * question : **quel compte Google héberge la réunion ?**
+ * Fournisseur de visioconférence d'une réunion donnée. Deux valeurs, et c'est le TYPE DE RÉUNION
+ * qui décide — règle d'or du client :
  *
- * - `jitsi` : dès que l'hôte est le compte PERSONNEL d'un professeur (`integrationHoteReunion`,
- *   0107), et pour toute réunion collective. Aucun compte n'est exigé des participants, le lien
- *   s'ouvre tel quel.
- * - `google_meet` : seulement quand l'hôte est le compte Google Workspace DE L'ÉTABLISSEMENT
- *   (`integrationDeLEtablissement` — `admin@harionlineclub.com`) : appel diagnostic, créneau de
- *   test, rendez-vous et événement créés par l'administration. Là, chaque participant est invité
- *   par son adresse sur l'événement Calendar, et Workspace l'admet sans friction.
+ * - `google_meet` : cours INDIVIDUEL et DUO (le duo n'est pas un type à part en base, c'est une
+ *   séance `individuel` à deux inscrits), et réunions de l'administration — appel diagnostic,
+ *   rendez-vous, événement d'agenda.
+ * - `jitsi` : cours COLLECTIF et session de test oral collectif. Le lien s'ouvre sans aucun
+ *   compte — ce qui compte d'autant plus qu'une réunion collective rassemble des élèves qu'on ne
+ *   peut pas faire entrer un par un.
  *
- * POURQUOI L'HÔTE, ET NON LE NOMBRE DE PARTICIPANTS. La règle du 2026-10-09 disait « Meet pour
- * l'individuel et le duo », au motif que l'établissement venait de passer d'un Gmail gratuit à
- * Google Workspace. Elle a cessé d'être vraie le jour même où 0107 a déplacé les cours dans
- * l'agenda du PROFESSEUR : son compte à lui est un Gmail personnel et gratuit. Relevé en
- * production le 2026-12-04 — 677 des 958 réunions Meet étaient hébergées par
- * `fanirynatiora2017@gmail.com`, `patriciamialinirina12@gmail.com`, `ashleymeg48@gmail.com` et
- * consorts, contre 206 seulement par le domaine de l'établissement. L'argument Workspace ne
- * couvrait donc plus les trois quarts des cours.
+ * CE QUE MEET SUPPOSE, À SAVOIR AVANT D'Y TOUCHER. Une réunion Meet est hébergée par le compte
+ * Google qui a créé l'événement, donc par le compte PERSONNEL du professeur pour un cours depuis
+ * 0107. Un invité qui n'est pas connecté à un compte Google n'y entre pas seul : le professeur
+ * doit l'accepter depuis la réunion, ce que l'écran Intégration Google explique. Mesuré le
+ * 2026-12-05 : 113 des 128 élèves actifs ont une adresse Gmail, 15 non (yahoo.fr, hotmail.com,
+ * moov.mg). Ce sont ces 15 à qui il faudra ouvrir la porte.
  *
- * Et une réunion Meet hébergée par un compte gratuit se comporte exactement comme en octobre :
- * un invité non connecté à Google reste à la porte, et la réunion se coupe d'elle-même peu après
- * son début faute d'hôte authentifié présent. C'est le défaut signalé par le client le
- * 2026-12-04 — « après 5 min de connexion il y a une déconnexion automatique soudaine ». Or une
- * partie des élèves de HOC n'a pas de compte Google : c'est précisément ce qui avait fait choisir
- * Jitsi le 2026-10-07.
+ * DEUX FOIS CETTE RÈGLE A ÉTÉ CONTOURNÉE, DEUX FOIS LE CLIENT L'A RÉTABLIE. Le 2026-10-07, tout
+ * est passé à Jitsi parce que l'établissement vivait sur un Gmail gratuit ; le 2026-10-09, la
+ * règle a ramené l'individuel et le duo sur Meet. Le 2026-12-04, tout est repassé à Jitsi parce
+ * que l'hôte d'un cours est le Gmail personnel de son professeur ; le 2026-12-05, la règle les a
+ * de nouveau ramenés, après qu'une professeure a vu TOUS ses cours individuels devenir des liens
+ * Jitsi. Le fournisseur suit le type de cours, pas le compte qui héberge.
  *
- * `visio.ts` annonçait déjà Jitsi comme « le fournisseur actuel » ; le code, lui, gardait Meet
- * pour l'individuel. Les deux disent enfin la même chose.
+ * ET UNE MISE EN GARDE POUR LA PROCHAINE FOIS. Le défaut signalé le 2026-12-04 — « après 5 min de
+ * connexion il y a une déconnexion automatique soudaine » — a été imputé à Meet sans qu'aucune
+ * mesure ne le rattache à l'un des deux fournisseurs plutôt qu'à l'autre : l'instance Jitsi
+ * utilisée est une instance publique et gratuite, elle est tout aussi plausible. Avant de
+ * rebasculer cette règle, mesurer, et en parler au client.
  */
 export type FournisseurVisio = 'google_meet' | 'jitsi'
 
@@ -54,11 +54,11 @@ type ServiceClient = ReturnType<typeof createClient<Database>>
  * Intégration Google Calendar.
  *
  * Calendar sert à l'agenda et aux invitations : il tient le planning de l'établissement et envoie
- * lui-même les convocations aux participants (`sendUpdates=all`). Il ne fournit PLUS le lien de
- * visioconférence depuis le 2026-10-07 : une réunion Meet hébergée par un compte Gmail gratuit —
- * celui de l'établissement — est fermée à toute personne non connectée à un compte Google, ce qui
- * excluait une partie des élèves de HOC. Le lien est désormais une salle Jitsi (voir
- * `creerEvenementVisio` et src/lib/visio.ts), qui n'exige aucun compte.
+ * lui-même les convocations aux participants (`sendUpdates=all`). Il fournit AUSSI le lien de
+ * visioconférence, mais pas pour toute réunion : un cours individuel, un duo, un appel de
+ * diagnostic ou un rendez-vous reçoivent un Meet créé dans l'événement même, tandis qu'un cours
+ * collectif reçoit une salle Jitsi fabriquée ici, hors de Google, qui n'exige aucun compte de ses
+ * participants. Voir `FournisseurVisio` pour la règle, `creerEvenementVisio` pour les deux chemins.
  *
  * Depuis le 2026-10-09, le compte de l'établissement n'est plus le seul à créer des réunions :
  * CHAQUE PROFESSEUR connecte le sien, et c'est depuis son agenda que partent les séances de ses
@@ -813,8 +813,14 @@ export async function lienMeetDeLEvenement(
   integration: HoteAgenda,
   eventId: string,
 ): Promise<string | null> {
+  /* `sendUpdates=none` : le SEUL appelant de cette fonction (api/admin/realigner-visios.ts)
+     enchaîne aussitôt avec `poser()`, qui réécrit le lieu et la description avec le lien obtenu —
+     en prévenant, lui, tous les participants. Notifier ici aussi envoyait DEUX invitations par
+     réunion réalignée, soit deux e-mails par séance et par élève, et doublait la consommation du
+     quota Calendar — celui-là même qui s'est épuisé en pleine bascule le 2026-12-04
+     (« Calendar usage limits exceeded », 24 séances bloquées). */
   const reponse = await fetch(
-    `${CALENDAR_URL}/${encodeURIComponent(eventId)}?conferenceDataVersion=1&sendUpdates=all`,
+    `${CALENDAR_URL}/${encodeURIComponent(eventId)}?conferenceDataVersion=1&sendUpdates=none`,
     {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${integration.accessToken}`, 'Content-Type': 'application/json' },
