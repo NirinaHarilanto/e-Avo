@@ -62,6 +62,12 @@ function parProfesseur(lignes: LigneAgenda[]): string {
     .join(', ')
 }
 
+/* Combien de professeurs DISTINCTS, et non combien de lignes : « ce professeur » au singulier
+   quand les vingt-deux séances sont celles d'une seule personne. */
+function nombreDeProfesseurs(lignes: LigneAgenda[]): number {
+  return new Set(lignes.map((l) => l.professeur ?? 'Administration')).size
+}
+
 /* Connexion du compte Google de l'établissement.
 
    Il portait à l'origine l'agenda de TOUTES les séances. Depuis 0107 (2026-10-09), les cours
@@ -498,18 +504,29 @@ export function IntegrationGoogleMeet() {
                           <br />
                         </>
                       )}
-                      {verification.rapport.resume.chezLAncienProfesseur > 0 && (
-                        <>
-                          Cours resté dans l’agenda de l’<strong>ancien professeur</strong> (
-                          {parProfesseur(verification.rapport.chezLAncienProfesseur)}) : le professeur actuel ne le
-                          voit pas dans son propre agenda. C’est ce qui arrive quand on change le professeur d’un
-                          élève.
-                          <br />
-                        </>
-                      )}
                       Le bouton <strong>« Mettre à jour les réunions à venir »</strong> ci-dessous les recrée et
                       renvoie l’invitation.
                     </MessageErreur>
+                  )}
+                  {verification.rapport.resume.chezLAncienProfesseur > 0 && (
+                    <MessageInfo>
+                      <strong>
+                        {verification.rapport.resume.chezLAncienProfesseur} cours à venir{' '}
+                        {verification.rapport.resume.chezLAncienProfesseur > 1 ? 'sont restés' : 'est resté'} dans
+                        l’agenda de l’ancien professeur
+                      </strong>{' '}
+                      ({parProfesseur(verification.rapport.chezLAncienProfesseur)}) : le professeur actuel ne les voit
+                      pas dans son propre agenda. C’est ce qui arrive quand on change le professeur d’un élève — le
+                      changement se fait dans Hari Online Club, pas dans Google.
+                      <br />
+                      <strong>Aucun bouton ne les répare pour l’instant</strong> : le déplacement n’est automatique
+                      que vers l’agenda personnel d’un professeur, et{' '}
+                      {nombreDeProfesseurs(verification.rapport.chezLAncienProfesseur) > 1
+                        ? 'ces professeurs n’ont pas'
+                        : 'ce professeur n’a pas'}{' '}
+                      connecté le sien. Deux issues : faire connecter ce compte Google depuis « Mon profil », puis
+                      relancer la mise à jour — ou garder le lien tel quel, qui fonctionne.
+                    </MessageInfo>
                   )}
                   {verification.rapport.supprimes.filter((a) => !a.aVenir).length +
                     verification.rapport.introuvables.filter((a) => !a.aVenir).length >

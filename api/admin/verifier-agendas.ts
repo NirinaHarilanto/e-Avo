@@ -64,17 +64,19 @@ export default async function handler(request: Request): Promise<Response> {
         chezLAncienProfesseur: audit.chezLAncienProfesseur.length,
         sansEvenement: audit.sansEvenement.length,
         orphelins: audit.orphelins.length,
-        /* LES DEUX SEULS CHIFFRES SUR LESQUELS AGIR, et ils ont chacun leur bouton.
-           `aReparer` : les réunions à venir dont l'événement manque, a été effacé, ou dort dans
-           l'agenda d'un professeur qui n'a plus le cours — ce que répare « Réunions déjà
-           planifiées ». `fantomes` : les cours en trop à venir, que « Retirer les cours
-           fantômes » efface. Le reste est du constat sur des cours déjà donnés. */
-        aReparer: [
-          ...aVenir(audit.supprimes),
-          ...aVenir(audit.introuvables),
-          ...aVenir(audit.sansEvenement),
-          ...audit.chezLAncienProfesseur,
-        ].length,
+        /* LES DEUX SEULS CHIFFRES SUR LESQUELS UN BOUTON AGIT.
+           `aReparer` : les réunions à venir dont l'événement manque ou a été effacé — ce que
+           recrée « Réunions déjà planifiées ». `fantomes` : les cours en trop à venir, que
+           « Retirer les cours fantômes » efface.
+
+           `chezLAncienProfesseur` N'Y EST PAS, et c'est délibéré : le réalignement ne déménage un
+           événement que vers l'agenda PROPRE d'un professeur, jamais vers celui de
+           l'établissement (voir realigner-visios.ts). Or les 22 séances de ce cas au 2026-12-05
+           reviennent toutes à un professeur sans compte Google connecté : aucun bouton ne les
+           touche aujourd'hui. Les compter ici annoncerait à l'admin « 24 réunions réparables »
+           pour 2 que le bouton reprendrait — un chiffre qui ne tient pas la promesse du bouton
+           d'à côté. Le constat est rendu séparément, avec ce qu'il implique. */
+        aReparer: [...aVenir(audit.supprimes), ...aVenir(audit.introuvables), ...aVenir(audit.sansEvenement)].length,
         fantomes: audit.orphelins.filter((o) => o.aVenir).length,
       },
       supprimes: audit.supprimes.slice(0, MAX_DETAILS),
