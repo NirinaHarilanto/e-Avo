@@ -77,7 +77,18 @@ export default async function handler(request: Request): Promise<Response> {
     const enCoursOuAVenir = (debut: string, dureeMinutes: number | null) =>
       new Date(debut).getTime() + (dureeMinutes ?? 60) * 60_000 > maintenant
 
-    const rapport: { table: string; id: string; fournisseur: FournisseurVisio; calendrier: 'mis a jour' | 'non synchronise' }[] = []
+    /* `change` sépare « j'ai changé le service de cette réunion » de « je l'ai examinée et son
+       lien est resté le même ». Sans cette distinction, les compteurs mentaient : le 2026-12-05,
+       une reprise annonçait « 195 réunions mises à jour, 151 vers Jitsi » alors que ces 151
+       étaient DÉJÀ sur Jitsi et gardaient leur salle — l'admin lisait une rétrogradation massive
+       là où rien n'avait bougé. Voir feedback_chiffres_du_point_de_vue_client. */
+    const rapport: {
+      table: string
+      id: string
+      fournisseur: FournisseurVisio
+      change: boolean
+      calendrier: 'mis a jour' | 'non synchronise'
+    }[] = []
     const echecs: { table: string; id: string; raison: string }[] = []
     /* Séances dont le lien est désormais conforme mais dont l'événement Google n'a pas pu être
        déménagé chez son hôte attendu. Ce n'est pas un échec — la réunion est utilisable — mais
@@ -200,6 +211,7 @@ export default async function handler(request: Request): Promise<Response> {
         continue
       }
       rapport.push({
+        change: lien !== ligne.lien_meet,
         table: 'rendez_vous',
         id: ligne.id,
         fournisseur,
@@ -240,6 +252,7 @@ export default async function handler(request: Request): Promise<Response> {
         continue
       }
       rapport.push({
+        change: lien !== ligne.lien_meet,
         table: 'evenements_admin',
         id: ligne.id,
         fournisseur,
@@ -269,7 +282,13 @@ export default async function handler(request: Request): Promise<Response> {
         echecs.push({ table: 'creneaux_test_positionnement', id: ligne.id, raison: error.message })
         continue
       }
-      rapport.push({ table: 'creneaux_test_positionnement', id: ligne.id, fournisseur: 'jitsi', calendrier: await poser(integration, ligne.google_event_id, lien) })
+      rapport.push({
+        table: 'creneaux_test_positionnement',
+        id: ligne.id,
+        fournisseur: 'jitsi',
+        change: lien !== ligne.lien_visio,
+        calendrier: await poser(integration, ligne.google_event_id, lien),
+      })
     }
 
     // ── Séances de cours ──────────────────────────────────────────────────────
@@ -429,7 +448,15 @@ export default async function handler(request: Request): Promise<Response> {
             echecs.push({ table: 'video_sessions', id: seance.id, raison: error.message })
             continue
           }
-          rapport.push({ table: 'video_sessions', id: seance.id, fournisseur: cree.fournisseur, calendrier: 'mis a jour' })
+          /* Un événement neuf : le lien change toujours, et les participants viennent d'en
+             recevoir l'invitation. */
+          rapport.push({
+            table: 'video_sessions',
+            id: seance.id,
+            fournisseur: cree.fournisseur,
+            change: true,
+            calendrier: 'mis a jour',
+          })
         } catch (erreur) {
           /* DÉMÉNAGER L'ÉVÉNEMENT PEUT ÉCHOUER ; LA SALLE, ELLE, DOIT QUAND MÊME ÊTRE BONNE.
              Relevé le 2026-12-04 : 24 séances à venir refusaient de basculer, toutes avec la même
@@ -487,6 +514,9 @@ export default async function handler(request: Request): Promise<Response> {
             table: 'video_sessions',
             id: seance.id,
             fournisseur: fournisseurEcrit,
+            /* Salle reprise telle quelle parce que Google a refusé le déménagement : la séance a
+               été examinée, rien n'a bougé pour les participants. */
+            change: lienDeSecours !== lienExistant,
             calendrier:
               lienDeSecours === lienExistant
                 ? 'mis a jour'
@@ -506,12 +536,12 @@ export default async function handler(request: Request): Promise<Response> {
          sens de la panne vue le 2026-12-04 : perdre Calendar ne doit pas faire perdre la salle.
          `upsert` et non `update` : deux séances à venir n'avaient aucune ligne `video_sessions`
          du tout, et un `update` ne les aurait jamais rattrapées. */
-      const { lien, fournisseur } = await lienPour(
-        cible,
-        visio?.google_event_id ?? null,
-        hoteSeance,
-        visio?.room_ref ?? null,
-      )
+      /* L'ANCIEN LIEN EST CAPTURÉ AVANT TOUTE ÉCRITURE : c'est lui qui dit si les participants
+         ont quelque chose de nouveau à recevoir. Le relire depuis `visio` après l'upsert
+         reviendrait à se demander si le lien qu'on vient d'écrire est le lien qu'on vient
+         d'écrire — toujours « non modifié », donc jamais compté. */
+      const ancienLien = visio?.room_ref ?? null
+      const { lien, fournisseur } = await lienPour(cible, visio?.google_event_id ?? null, hoteSeance, ancienLien)
       if (cible === 'google_meet' && fournisseur === 'jitsi') meetRefuse += 1
       const { error } = await serviceClient.from('video_sessions').upsert(
         {
@@ -529,21 +559,28 @@ export default async function handler(request: Request): Promise<Response> {
         continue
       }
       rapport.push({
+        change: lien !== ancienLien,
         table: 'video_sessions',
         id: seance.id,
         fournisseur,
         /* Lien inchangé — Meet refusé et la salle Jitsi reprise telle quelle : rien à reposer sur
            l'événement, et surtout aucune invitation à renvoyer. */
         calendrier:
-          lien === visio?.room_ref ? 'mis a jour' : await poser(hoteSeance, visio?.google_event_id ?? null, lien),
+          lien === ancienLien ? 'mis a jour' : await poser(hoteSeance, visio?.google_event_id ?? null, lien),
       })
     }
 
     return Response.json({
       ok: echecs.length === 0,
-      basculees: rapport.length,
-      versMeet: rapport.filter((r) => r.fournisseur === 'google_meet').length,
-      versJitsi: rapport.filter((r) => r.fournisseur === 'jitsi').length,
+      /* `basculees` = ce qui a VRAIMENT changé de lien, et c'est ce chiffre que l'écran annonce.
+         Les réunions examinées sans rien changer sont comptées à part : les additionner
+         gonflerait le résultat à chaque passage, et ferait croire à un travail qui n'a pas eu
+         lieu. L'appelant garde `rapport` pour le détail. */
+      basculees: rapport.filter((r) => r.change).length,
+      examinees: rapport.length,
+      inchangees: rapport.filter((r) => !r.change).length,
+      versMeet: rapport.filter((r) => r.change && r.fournisseur === 'google_meet').length,
+      versJitsi: rapport.filter((r) => r.change && r.fournisseur === 'jitsi').length,
       meetRefuse,
       /* Nombre de réunions laissées pour le prochain appel, faute de temps. Zéro = terminé. */
       restant,

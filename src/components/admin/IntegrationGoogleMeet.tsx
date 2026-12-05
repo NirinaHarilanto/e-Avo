@@ -134,6 +134,10 @@ export function IntegrationGoogleMeet() {
     let meetRefuse = 0
     let nonSync = 0
     let restant = 0
+    /* Réunions que Google a refusé de déménager, quota du compte hôte épuisé. Elles gardent leur
+       lien, donc rien ne change pour les participants — mais le travail reste à faire, et c'est
+       une information, pas un détail à taire. */
+    let bloquees = 0
 
     for (let tour = 0; tour < 60; tour += 1) {
       const reponse = await fetch('/api/admin/realigner-visios', {
@@ -147,7 +151,8 @@ export function IntegrationGoogleMeet() {
         versJitsi?: number
         meetRefuse?: number
         restant?: number
-        rapport?: { calendrier: string }[]
+        nonDeplacees?: { raison: string }[]
+        rapport?: { calendrier: string; change: boolean }[]
       } | null
 
       if (!reponse?.ok) {
@@ -166,7 +171,10 @@ export function IntegrationGoogleMeet() {
       versMeet += corps?.versMeet ?? 0
       versJitsi += corps?.versJitsi ?? 0
       meetRefuse += corps?.meetRefuse ?? 0
-      nonSync += (corps?.rapport ?? []).filter((r) => r.calendrier !== 'mis a jour').length
+      /* Seules les réunions dont le lien a VRAIMENT changé peuvent laisser des participants avec
+         une ancienne adresse : une salle reprise telle quelle n'a personne à prévenir. */
+      nonSync += (corps?.rapport ?? []).filter((r) => r.change && r.calendrier !== 'mis a jour').length
+      bloquees += (corps?.nonDeplacees ?? []).length
       restant = corps?.restant ?? 0
 
       if (restant === 0) break
@@ -181,7 +189,9 @@ export function IntegrationGoogleMeet() {
       enCours: false,
       resultat:
         total === 0
-          ? 'Toutes les réunions à venir utilisent déjà le bon service : rien à changer.'
+          ? bloquees > 0
+            ? `Aucun lien n’a pu être changé : Google a refusé ${bloquees > 1 ? `les ${bloquees} déplacements` : 'le déplacement'} demandé${bloquees > 1 ? 's' : ''}, le quota du compte hôte étant épuisé pour la journée. Les réunions gardent leur lien actuel, qui reste ouvrable — relancez ce bouton dans quelques heures.`
+            : 'Toutes les réunions à venir utilisent déjà le bon service : rien à changer.'
           : `${total} réunion${total > 1 ? 's' : ''} mise${total > 1 ? 's' : ''} à jour (${detail}).` +
             (restant > 0 ? ` ${restant} n’${restant > 1 ? 'ont' : 'a'} pas pu être traitée${restant > 1 ? 's' : ''} : relancez le bouton.` : '') +
             (nonSync > 0
@@ -193,6 +203,12 @@ export function IntegrationGoogleMeet() {
                de quelques heures ; les salles Jitsi en place restent ouvrables d'ici là. */
             (meetRefuse > 0
               ? ` ${meetRefuse} n’${meetRefuse > 1 ? 'ont' : 'a'} pas pu passer sur Google Meet : Google a refusé d’y attacher la visioconférence, en général parce que le quota du compte hôte est épuisé pour la journée. Elles gardent un lien Jitsi ouvrable — relancez ce bouton dans quelques heures.`
+              : '') +
+            /* Les réunions examinées que Google a refusé de déplacer. Distinctes de `meetRefuse` :
+               ici le lien n'a pas bougé du tout, personne n'a été notifié, et le travail reste
+               entier. Les taire ferait croire la bascule terminée alors qu'elle ne l'est pas. */
+            (bloquees > 0
+              ? ` ${bloquees} autre${bloquees > 1 ? 's' : ''} attend${bloquees > 1 ? 'ent' : ''} encore : Google a refusé de déplacer ${bloquees > 1 ? 'leurs événements' : 'son événement'} (quota du compte hôte épuisé pour la journée). ${bloquees > 1 ? 'Elles gardent leur lien' : 'Elle garde son lien'} actuel — relancez ce bouton demain.`
               : ''),
     })
   }

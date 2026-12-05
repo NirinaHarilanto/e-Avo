@@ -168,12 +168,14 @@ async function appeler() {
   const reponse = await handler(new Request('https://hoc.test/api/admin/realigner-visios', { method: 'POST' }))
   return (await reponse.json()) as {
     basculees: number
+    examinees: number
+    inchangees: number
     versMeet: number
     versJitsi: number
     meetRefuse: number
     restant: number
     nonDeplacees: { id: string; raison: string }[]
-    rapport: { id: string; calendrier: string }[]
+    rapport: { id: string; calendrier: string; change: boolean }[]
     echecs: { id: string; raison: string }[]
   }
 }
@@ -388,5 +390,54 @@ describe('realigner-visios — le fournisseur visé suit le type de cours', () =
     /* Et le refus est COMPTÉ : sans lui, l'écran annonçait « mise à jour » un travail non fait. */
     expect(corps.meetRefuse).toBe(1)
     expect(corps.versMeet).toBe(0)
+    /* NI COMPTÉE COMME BASCULÉE : son lien n'a pas changé. Voir le test suivant. */
+    expect(corps.basculees).toBe(0)
+    expect(corps.versJitsi).toBe(0)
+  })
+
+  /* UNE RÉUNION EXAMINÉE N'EST PAS UNE RÉUNION BASCULÉE.
+   *
+   * Relevé le 2026-12-05 en reprenant la bascule : la route annonçait « 195 réunions mises à
+   * jour, 151 vers Jitsi » alors que ces 151 étaient DÉJÀ sur Jitsi et gardaient leur salle. Elles
+   * étaient reprises à chaque passage — le quota Google refusant leur déménagement — et chaque
+   * passage les recomptait. L'admin, qui venait de demander Google Meet, lisait donc une
+   * rétrogradation massive là où rien n'avait bougé, et un total qui gonflait sans fin : 714
+   * « mises à jour » pour 356 séances existantes.
+   *
+   * La boucle de l'écran s'arrête sur `basculees === 0`, ce qui en dépend directement : sans la
+   * distinction, elle tournait jusqu'à sa limite de 60 tours en croyant progresser. */
+  it('ne compte pas comme basculée une réunion dont le lien n’a pas changé', async () => {
+    evenementEstAccessible = true
+    lienMeetObtenu = null
+    base.sessions = [
+      { ...seance(), id: 'deja-jitsi', type: 'collectif' },
+      { ...seance(), id: 'bloquee', type: 'individuel' },
+    ]
+    base.video_sessions = [
+      /* Collectif déjà conforme : jamais repris, donc absent du rapport. */
+      {
+        session_id: 'deja-jitsi',
+        provider: 'jitsi',
+        room_ref: `${DOMAINE}/hocconforme`,
+        google_event_id: 'event-co',
+        organisateur_email: 'admin@harionlineclub.com',
+      },
+      /* Individuel visé sur Meet, que Google refuse : examiné, salle reprise, rien de changé. */
+      {
+        session_id: 'bloquee',
+        provider: 'jitsi',
+        room_ref: `${DOMAINE}/hocbloquee`,
+        google_event_id: 'event-bloquee',
+        organisateur_email: 'admin@harionlineclub.com',
+      },
+    ]
+
+    const corps = await appeler()
+
+    expect(corps.basculees).toBe(0)
+    expect(corps.examinees).toBe(1)
+    expect(corps.inchangees).toBe(1)
+    expect(corps.versMeet).toBe(0)
+    expect(corps.versJitsi).toBe(0)
   })
 })
