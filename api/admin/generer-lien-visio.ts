@@ -1,11 +1,30 @@
 import { requireAdmin, AdminAuthError } from '../_lib/adminAuth.js'
-import { creerEvenementVisio, integrationDeLEtablissement, integrationHoteReunion, noterErreurHote, supprimerEvenement } from '../_lib/google.js'
+import {
+  creerEvenementVisio,
+  integrationDeLEtablissement,
+  integrationDetentriceDeLEvenement,
+  integrationHoteReunion,
+  noterErreurHote,
+  supprimerEvenement,
+  type HoteReunion,
+} from '../_lib/google.js'
 import { emailsParticipants, messageErreur } from '../_lib/creerSeance.js'
 
 export const config = { runtime: 'edge' }
 
 interface Corps {
   sessionId?: string
+  /* `etablissement` force l'hôte sur le compte de l'établissement au lieu du professeur de la
+     séance. SECOURS DE QUOTA, et rien d'autre : le quota d'écriture Calendar est journalier et
+     PAR COMPTE, donc celui de l'établissement reste disponible quand celui d'un professeur est
+     épuisé. Demandé par le client le 2026-12-05 pour deux cours du jour, dont le compte hôte
+     refusait toute création depuis la veille — sans quoi ils se donnaient sur un lien Jitsi,
+     contre la règle d'or.
+     Ce que ça change, et qu'il faut dire à l'admin : la réunion s'affiche dans l'agenda Gmail de
+     l'établissement et c'est son nom qui apparaît comme organisateur, le professeur n'étant plus
+     qu'invité (voir reference_organisateur_visio_non_modifiable). C'est l'inverse de 0107, donc
+     un choix explicite, jamais un repli silencieux. */
+  organisateur?: 'professeur' | 'etablissement'
 }
 
 // Rattrapage : crée (ou recrée) le lien Google Meet d'une séance déjà planifiée. Sert aux
@@ -38,14 +57,33 @@ export default async function handler(request: Request): Promise<Response> {
     }
 
     /* Hôte = le professeur de la séance dès qu'il a connecté son compte (0107), même si c'est
-       l'admin qui déclenche ce rattrapage : le lien doit venir du compte qui donnera le cours. */
-    const hote = await integrationHoteReunion(serviceClient, {
-      organisateurId: session.teacher_id,
-      etablissementId,
-    })
+       l'admin qui déclenche ce rattrapage : le lien doit venir du compte qui donnera le cours.
+       Sauf demande explicite de l'admin de passer par l'établissement — voir `organisateur`. */
+    const parLEtablissement = body.organisateur === 'etablissement'
+    const hote: HoteReunion | null = parLEtablissement
+      ? await integrationDeLEtablissement(serviceClient, etablissementId)
+          .then((etab) =>
+            etab
+              ? ({
+                  type: 'etablissement',
+                  etablissementId: etab.etablissementId,
+                  accessToken: etab.accessToken,
+                  googleEmail: etab.googleEmail,
+                } satisfies HoteReunion)
+              : null,
+          )
+          .catch(() => null)
+      : await integrationHoteReunion(serviceClient, {
+          organisateurId: session.teacher_id,
+          etablissementId,
+        })
     if (!hote) {
       return Response.json(
-        { error: "Aucun compte Google n'est connecté. Connectez celui de l'établissement dans Paramètres, ou demandez au professeur de connecter le sien, pour générer de vrais liens Meet." },
+        {
+          error: parLEtablissement
+            ? "Le compte Google de l'établissement n'est pas connecté. Connectez-le dans Paramètres pour générer le lien depuis ce compte."
+            : "Aucun compte Google n'est connecté. Connectez celui de l'établissement dans Paramètres, ou demandez au professeur de connecter le sien, pour générer de vrais liens Meet.",
+        },
         { status: 409 },
       )
     }
@@ -62,7 +100,7 @@ export default async function handler(request: Request): Promise<Response> {
        affiché en double à côté de la séance (signalé par le client le 2026-10-11). */
     const { data: visioExistante } = await serviceClient
       .from('video_sessions')
-      .select('google_event_id')
+      .select('google_event_id, organisateur_email')
       .eq('session_id', session.id)
       .maybeSingle()
 
@@ -97,16 +135,30 @@ export default async function handler(request: Request): Promise<Response> {
         return Response.json({ error: error.message }, { status: 500 })
       }
 
-      /* Les deux comptes sont tentés : l'ancien événement a pu être posé par l'établissement
-         (avant 0107) comme par le professeur lui-même. Chaque jeton n'ouvre que son propre
+      /* Trois comptes sont tentés : l'ancien événement a pu être posé par l'établissement (avant
+         0107), par le professeur lui-même, ou — si la séance a changé de professeur — par le
+         PRÉCÉDENT, que seul `organisateur_email` désigne. Chaque jeton n'ouvre que son propre
          agenda, donc aucune suppression ne peut atteindre celui d'un tiers, et une tentative sur
-         le mauvais compte ne fait rien. Best effort, après l'écriture en base : le lien est
-         généré, c'est l'essentiel. */
+         le mauvais compte ne fait rien. Sans le troisième, chaque rattrapage laissait un cours
+         fantôme de plus chez l'ancien professeur — voir nettoyer-evenements-fantomes.ts.
+         Best effort, après l'écriture en base : le lien est généré, c'est l'essentiel. */
       if (visioExistante?.google_event_id && visioExistante.google_event_id !== eventId) {
         const etablissement = await integrationDeLEtablissement(serviceClient, etablissementId).catch(() => null)
-        const comptes = [hote, ...(etablissement ? [etablissement] : [])]
+        const detenteur = await integrationDetentriceDeLEvenement(
+          serviceClient,
+          visioExistante.organisateur_email,
+          etablissementId,
+        ).catch(() => null)
+        const parAdresse = new Map(
+          [hote, ...(etablissement ? [etablissement] : []), ...(detenteur ? [detenteur] : [])].map((c) => [
+            c.googleEmail,
+            c,
+          ]),
+        )
         await Promise.all(
-          comptes.map((compte) => supprimerEvenement(compte, visioExistante.google_event_id!).catch(() => {})),
+          [...parAdresse.values()].map((compte) =>
+            supprimerEvenement(compte, visioExistante.google_event_id!).catch(() => {}),
+          ),
         )
       }
 
