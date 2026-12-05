@@ -780,17 +780,89 @@ function estLienMeet(lien: string): boolean {
  * dont le lien n'est pas celui prévu.
  */
 /**
- * Dit si l'événement est lisible dans l'agenda du compte actuellement connecté.
+ * Inventaire BRUT d'un agenda sur une fenêtre : identifiant, titre, début, statut. Sert au
+ * diagnostic d'intégrité (`api/admin/verifier-agendas.ts`), qui doit comparer ce que la base
+ * PRÉTEND à ce que l'agenda contient VRAIMENT — demande client du 2026-12-05, une professeure
+ * ayant signalé avoir perdu des événements.
+ *
+ * Trois choix la distinguent de `evenementsPersonnels`, et chacun compte :
+ *  — `showDeleted=true` : un événement supprimé reste rendu par Google, avec `status: 'cancelled'`.
+ *    C'est exactement ce qu'il faut voir. Sans ce drapeau il serait simplement absent de la liste,
+ *    et « supprimé » deviendrait indiscernable de « jamais créé sur ce compte » — deux pannes qui
+ *    ne se réparent pas pareil.
+ *  — `singleEvents=true` : une série est rendue instance par instance, chacune portant
+ *    `recurringEventId`, l'identifiant du maître — et c'est lui que la base stocke. Les deux sont
+ *    donc notés présents, sans quoi toute séance récurrente passerait pour perdue.
+ *  — aucun enrichissement : ni récurrence lisible, ni invités, ni couleur. Un inventaire de treize
+ *    cents événements n'a pas à coûter une requête de plus par série.
+ */
+export async function inventaireAgenda(
+  integration: HoteAgenda,
+  debut: Date,
+  fin: Date,
+): Promise<{ id: string; titre: string; debut: string; annule: boolean; serieId: string | null }[]> {
+  const lignes: { id: string; titre: string; debut: string; annule: boolean; serieId: string | null }[] = []
+  let pageToken: string | null = null
+  /* Vingt pages au plus, soit 50 000 événements : une borne de sûreté, pas une limite attendue. */
+  for (let page = 0; page < 20; page++) {
+    const url = new URL(CALENDAR_URL)
+    url.searchParams.set('timeMin', debut.toISOString())
+    url.searchParams.set('timeMax', fin.toISOString())
+    url.searchParams.set('maxResults', '2500')
+    url.searchParams.set('singleEvents', 'true')
+    url.searchParams.set('showDeleted', 'true')
+    url.searchParams.set('fields', 'nextPageToken,items(id,summary,status,start,recurringEventId)')
+    if (pageToken) url.searchParams.set('pageToken', pageToken)
+
+    const reponse = await fetch(url, { headers: { Authorization: `Bearer ${integration.accessToken}` } })
+    if (!reponse.ok) {
+      const corps = (await reponse.json().catch(() => null)) as { error?: { message?: string } } | null
+      throw new GoogleError(corps?.error?.message ?? `Google Calendar a refusé la lecture (${reponse.status}).`)
+    }
+    const corps = (await reponse.json()) as {
+      nextPageToken?: string
+      items?: EvenementBrut[]
+    }
+    for (const e of corps.items ?? []) {
+      if (!e.id) continue
+      lignes.push({
+        id: e.id,
+        titre: e.summary?.trim() || '(Sans titre)',
+        debut: e.start?.dateTime ?? '',
+        annule: e.status === 'cancelled',
+        serieId: e.recurringEventId ?? null,
+      })
+    }
+    pageToken = corps.nextPageToken ?? null
+    if (!pageToken) break
+  }
+  return lignes
+}
+
+/**
+ * Dit si l'événement est VRAIMENT là, dans l'agenda du compte actuellement connecté.
  *
  * Sert à repérer les réunions héritées d'un compte Google précédent : un changement de compte
  * laisse leurs événements dans l'ancien agenda, où le nouveau jeton n'a aucun droit. Google répond
  * alors 404, et toute tentative de les modifier échoue sans que la cause soit évidente.
+ *
+ * UN ÉVÉNEMENT SUPPRIMÉ COMPTE POUR ABSENT, et c'était le défaut. Google ne l'oublie pas tout de
+ * suite : il continue de répondre 200, avec `status: 'cancelled'` — invisible dans l'agenda de
+ * chacun, mais parfaitement lisible par l'API. Rendre `reponse.ok` revenait donc à le déclarer
+ * intact. Conséquence, signalée par une professeure le 2026-12-05 : ses séances existaient bien
+ * dans HOC, pointaient un `google_event_id` que Google acceptait de rendre, et n'apparaissaient
+ * nulle part dans son agenda. Le réalignement les croyait en place et ne les recréait jamais —
+ * elles étaient perdues sans recours. Avec ce test, c'est lui qui les restaure.
  */
 export async function evenementAccessible(integration: HoteAgenda, eventId: string): Promise<boolean> {
-  const reponse = await fetch(`${CALENDAR_URL}/${encodeURIComponent(eventId)}`, {
+  const reponse = await fetch(`${CALENDAR_URL}/${encodeURIComponent(eventId)}?fields=status`, {
     headers: { Authorization: `Bearer ${integration.accessToken}` },
   }).catch(() => null)
-  return reponse?.ok ?? false
+  if (!reponse?.ok) return false
+  const corps = (await reponse.json().catch(() => null)) as { status?: string } | null
+  /* Statut illisible : on le croit présent plutôt que de recréer un événement à tort, ce qui
+     laisserait un doublon dans l'agenda du professeur et renverrait une invitation pour rien. */
+  return corps?.status !== 'cancelled'
 }
 
 /**

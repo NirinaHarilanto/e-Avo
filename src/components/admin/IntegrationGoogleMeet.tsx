@@ -11,6 +11,48 @@ import { boutonNeutreStyle, boutonPrimaireStyle, Bouton } from '../ui/Boutons'
 
 type StatutGoogle = Database['public']['Views']['google_integration_statut']['Row']
 
+/* Rapport d'intégrité des agendas Google — voir api/admin/verifier-agendas.ts, qui le produit en
+   lecture seule. Demandé par le client le 2026-12-05, une professeure ayant perdu des
+   événements. */
+interface LigneAgenda {
+  titre: string
+  debut: string
+  professeur: string | null
+  detail?: string
+}
+interface RapportAgendas {
+  comptes: { email: string; proprietaire: string; lisible: boolean; evenements: number; erreur: string | null }[]
+  tousLisibles: boolean
+  resume: {
+    verifies: number
+    intacts: number
+    supprimes: number
+    introuvables: number
+    chezUnAutreCompte: number
+    sansEvenement: number
+    orphelins: number
+  }
+  supprimes: LigneAgenda[]
+  introuvables: LigneAgenda[]
+  chezUnAutreCompte: LigneAgenda[]
+  sansEvenement: LigneAgenda[]
+  orphelins: { titre: string; debut: string; compte: string }[]
+}
+
+/* « 3 pour Faniry, 1 pour Ashley » : l'admin veut savoir QUI est touché, pas lire une liste de
+   quarante lignes. Le détail complet reste dans la réponse de la route. */
+function parProfesseur(lignes: LigneAgenda[]): string {
+  const compte = new Map<string, number>()
+  for (const l of lignes) {
+    const nom = l.professeur ?? 'Administration'
+    compte.set(nom, (compte.get(nom) ?? 0) + 1)
+  }
+  return [...compte]
+    .sort((a, b) => b[1] - a[1])
+    .map(([nom, n]) => `${n} pour ${nom}`)
+    .join(', ')
+}
+
 /* Connexion du compte Google de l'établissement.
 
    Il portait à l'origine l'agenda de TOUTES les séances. Depuis 0107 (2026-10-09), les cours
@@ -30,6 +72,10 @@ export function IntegrationGoogleMeet() {
   const [erreur, setErreur] = useState<string | null>(null)
   const [bascule, setBascule] = useState<{ enCours: boolean; resultat: string | null }>({ enCours: false, resultat: null })
   const [renommage, setRenommage] = useState<{ enCours: boolean; resultat: string | null }>({ enCours: false, resultat: null })
+  const [verification, setVerification] = useState<{ enCours: boolean; rapport: RapportAgendas | null }>({
+    enCours: false,
+    rapport: null,
+  })
 
   const retourGoogle = parametresUrl.get('google')
   const messageRetour = parametresUrl.get('message')
@@ -120,6 +166,28 @@ export function IntegrationGoogleMeet() {
               ? ` ${nonSync} n’${nonSync > 1 ? 'ont' : 'a'} pas pu être mise${nonSync > 1 ? 's' : ''} à jour dans l’agenda Google : prévenez ces participants du nouveau lien.`
               : ' Les participants reçoivent l’invitation à jour par e-mail.'),
     })
+  }
+
+  /* DIAGNOSTIC, JAMAIS DE RÉPARATION : la route ne fait que lire les agendas et comparer. La
+     remise en état passe par le bouton de réalignement ci-dessus, parce qu'elle renvoie une
+     invitation à chaque participant concerné — ce n'est pas quelque chose qui doit partir comme
+     effet de bord d'une vérification. */
+  async function verifierAgendas() {
+    if (!session) return
+    setVerification({ enCours: true, rapport: null })
+    setErreur(null)
+
+    const reponse = await fetch('/api/admin/verifier-agendas', {
+      headers: { Authorization: `Bearer ${await jetonAcces()}` },
+    }).catch(() => null)
+    const corps = (await reponse?.json().catch(() => null)) as (RapportAgendas & { error?: string }) | null
+
+    if (!reponse?.ok || !corps || corps.error) {
+      setVerification({ enCours: false, rapport: null })
+      setErreur(corps?.error ?? 'La vérification des agendas a échoué.')
+      return
+    }
+    setVerification({ enCours: false, rapport: corps })
   }
 
   async function connecter() {
@@ -298,11 +366,113 @@ export function IntegrationGoogleMeet() {
 
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: 0, lineHeight: 1.6 }}>
+                <strong style={{ color: 'var(--ink)' }}>État des agendas Google.</strong> Compare, séance par séance,
+                ce que Hari Online Club annonce avec ce que les agendas contiennent réellement — celui de ce compte et
+                celui de chaque professeur. <strong>Ne modifie rien</strong> : c’est une lecture. Un événement supprimé
+                dans Google reste lisible par l’application pendant un temps, c’est pourquoi une séance peut sembler
+                en place et n’apparaître dans l’agenda de personne.
+              </p>
+              {verification.rapport && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {verification.rapport.resume.supprimes +
+                    verification.rapport.resume.introuvables +
+                    verification.rapport.resume.sansEvenement ===
+                  0 ? (
+                    <MessageSucces>
+                      {verification.rapport.resume.verifies} réunion
+                      {verification.rapport.resume.verifies > 1 ? 's' : ''} vérifiée
+                      {verification.rapport.resume.verifies > 1 ? 's' : ''} : toutes sont bien présentes dans l’agenda
+                      annoncé.
+                    </MessageSucces>
+                  ) : (
+                    <MessageErreur>
+                      {verification.rapport.resume.supprimes > 0 && (
+                        <>
+                          <strong>
+                            {verification.rapport.resume.supprimes} réunion
+                            {verification.rapport.resume.supprimes > 1 ? 's' : ''} supprimée
+                            {verification.rapport.resume.supprimes > 1 ? 's' : ''} de l’agenda
+                          </strong>{' '}
+                          ({parProfesseur(verification.rapport.supprimes)}) — la séance existe toujours ici, mais son
+                          événement a été effacé côté Google.
+                          <br />
+                        </>
+                      )}
+                      {verification.rapport.resume.introuvables > 0 && (
+                        <>
+                          <strong>
+                            {verification.rapport.resume.introuvables} introuvable
+                            {verification.rapport.resume.introuvables > 1 ? 's' : ''}
+                          </strong>{' '}
+                          ({parProfesseur(verification.rapport.introuvables)}) — absente de tous les agendas lisibles.
+                          <br />
+                        </>
+                      )}
+                      {verification.rapport.resume.sansEvenement > 0 && (
+                        <>
+                          <strong>
+                            {verification.rapport.resume.sansEvenement} séance
+                            {verification.rapport.resume.sansEvenement > 1 ? 's' : ''} à venir sans événement
+                          </strong>{' '}
+                          ({parProfesseur(verification.rapport.sansEvenement)}) — rien n’a jamais été posé dans un
+                          agenda.
+                        </>
+                      )}
+                    </MessageErreur>
+                  )}
+                  {verification.rapport.resume.chezUnAutreCompte > 0 && (
+                    <MessageInfo>
+                      {verification.rapport.resume.chezUnAutreCompte} réunion
+                      {verification.rapport.resume.chezUnAutreCompte > 1 ? 's' : ''} se trouve
+                      {verification.rapport.resume.chezUnAutreCompte > 1 ? 'nt' : ''} dans un autre agenda que celui
+                      annoncé ({parProfesseur(verification.rapport.chezUnAutreCompte)}). Le lien fonctionne ; c’est le
+                      déménagement vers l’agenda du professeur qui reste à faire.
+                    </MessageInfo>
+                  )}
+                  {verification.rapport.resume.orphelins > 0 && (
+                    <MessageInfo>
+                      {verification.rapport.resume.orphelins} événement
+                      {verification.rapport.resume.orphelins > 1 ? 's' : ''} « HOC » traîne
+                      {verification.rapport.resume.orphelins > 1 ? 'nt' : ''} dans un agenda sans correspondre à aucune
+                      séance : ce sont des doublons, à supprimer à la main depuis Google Agenda.
+                    </MessageInfo>
+                  )}
+                  {!verification.rapport.tousLisibles && (
+                    <MessageInfo>
+                      Certains agendas n’ont pas pu être lus — le compte concerné doit être reconnecté. Les séances qui
+                      en dépendent ne sont donc pas déclarées perdues, faute de pouvoir le vérifier :{' '}
+                      {verification.rapport.comptes
+                        .filter((c) => !c.lisible)
+                        .map((c) => `${c.proprietaire} (${c.erreur ?? 'illisible'})`)
+                        .join(' ; ')}
+                      .
+                    </MessageInfo>
+                  )}
+                  <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: 0, lineHeight: 1.6 }}>
+                    {verification.rapport.comptes.filter((c) => c.lisible).length} agenda(s) lu(s),{' '}
+                    {verification.rapport.comptes.reduce((t, c) => t + c.evenements, 0)} événement(s) inventorié(s) sur
+                    la fenêtre examinée.
+                  </p>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={verifierAgendas}
+                disabled={verification.enCours}
+                style={{ ...boutonNeutreStyle, alignSelf: 'flex-start' }}
+              >
+                {verification.enCours ? 'Vérification en cours…' : 'Vérifier les agendas'}
+              </button>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: 0, lineHeight: 1.6 }}>
                 <strong style={{ color: 'var(--ink)' }}>Réunions déjà planifiées.</strong> Celles qui restent à venir
                 peuvent encore utiliser l’ancien service — un cours individuel sur Jitsi, un cours collectif sur Meet
                 — ou être hébergées par ce compte alors que le professeur a désormais le sien. Ce bouton remet chacune
-                sur le bon service, <strong>déplace les cours vers l’agenda de leur professeur</strong> et renvoie
-                l’invitation à jour à ses participants.
+                sur le bon service, <strong>recrée les événements disparus des agendas</strong>,{' '}
+                <strong>déplace les cours vers l’agenda de leur professeur</strong> et renvoie l’invitation à jour à
+                ses participants.
               </p>
               {bascule.resultat && <MessageSucces>{bascule.resultat}</MessageSucces>}
               <button
