@@ -56,6 +56,11 @@ interface Anomalie {
   id: string
   titre: string
   debut: string
+  /* Ce qui sépare une anomalie À RÉPARER d'un simple constat : seules les réunions en cours ou à
+     venir sont reprises par le réalignement, et recréer l'événement d'un cours déjà donné
+     n'apprendrait rien à personne. Un cours passé dont l'événement a été effacé — souvent par le
+     professeur lui-même, après coup — est donc signalé, mais sans rien à faire. */
+  aVenir: boolean
   organisateurEmail: string | null
   professeur: string | null
   eventId: string | null
@@ -226,14 +231,16 @@ export default async function handler(request: Request): Promise<Response> {
     const reclames = new Set<string>()
     let verifies = 0
 
-    function examiner(entree: Anomalie & { aVenir: boolean }) {
-      const { aVenir, ...anomalie } = entree
+    function examiner(anomalie: Anomalie) {
       if (!anomalie.eventId) {
         /* Une séance passée sans événement d'agenda n'est pas une perte à réparer : le cours a eu
            lieu, et régénérer son invitation n'apprendrait rien à personne. */
-        if (aVenir) sansEvenement.push(anomalie)
+        if (anomalie.aVenir) sansEvenement.push(anomalie)
         return
       }
+      /* Réclamé ici aussi — pour les rendez-vous, événements d'agenda et créneaux de test, qui
+         passent tous par cette fonction. La boucle des séances le fait de son côté, avant son
+         filtre de statut ; les deux ajouts sont sans effet l'un sur l'autre. */
       reclames.add(anomalie.eventId)
       verifies += 1
       const trouve = presents.get(anomalie.eventId)
@@ -257,6 +264,11 @@ export default async function handler(request: Request): Promise<Response> {
 
     for (const seance of seances) {
       const visio = visioParSeance.get(seance.id) ?? null
+      /* L'ÉVÉNEMENT EST RÉCLAMÉ QUEL QUE SOIT LE STATUT DE LA SÉANCE. Un cours terminé ou annulé
+         garde le sien dans l'agenda, et c'est voulu : le professeur doit pouvoir relire son mois.
+         Sans cette ligne, chacun de ces événements passait pour un doublon sans propriétaire —
+         365 faux orphelins annoncés au premier essai, pour 365 cours bel et bien donnés. */
+      if (visio?.google_event_id) reclames.add(visio.google_event_id)
       /* Une séance annulée ou close n'a plus d'événement à tenir à jour : son absence de l'agenda
          est le résultat normal de son annulation. */
       if (seance.statut !== 'planifiee') continue
@@ -326,6 +338,10 @@ export default async function handler(request: Request): Promise<Response> {
         chezUnAutreCompte: chezUnAutreCompte.length,
         sansEvenement: sansEvenement.length,
         orphelins: orphelins.length,
+        /* LE SEUL CHIFFRE SUR LEQUEL AGIR : les réunions encore à venir dont l'événement manque
+           ou a été effacé. C'est exactement ce que « Réunions déjà planifiées » répare. Le reste
+           est du constat sur des cours déjà donnés. */
+        aReparer: [...supprimes, ...introuvables, ...sansEvenement].filter((a) => a.aVenir).length,
       },
       supprimes: trier(supprimes).slice(0, MAX_DETAILS),
       introuvables: trier(introuvables).slice(0, MAX_DETAILS),

@@ -17,6 +17,9 @@ type StatutGoogle = Database['public']['Views']['google_integration_statut']['Ro
 interface LigneAgenda {
   titre: string
   debut: string
+  /* Seules les réunions à venir sont réparables : le réalignement ne reprend pas un cours déjà
+     donné, et recréer son événement n'apprendrait rien à personne. */
+  aVenir: boolean
   professeur: string | null
   detail?: string
 }
@@ -31,6 +34,7 @@ interface RapportAgendas {
     chezUnAutreCompte: number
     sansEvenement: number
     orphelins: number
+    aReparer: number
   }
   supprimes: LigneAgenda[]
   introuvables: LigneAgenda[]
@@ -374,51 +378,58 @@ export function IntegrationGoogleMeet() {
               </p>
               {verification.rapport && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {verification.rapport.resume.supprimes +
-                    verification.rapport.resume.introuvables +
-                    verification.rapport.resume.sansEvenement ===
-                  0 ? (
+                  {verification.rapport.resume.aReparer === 0 ? (
                     <MessageSucces>
                       {verification.rapport.resume.verifies} réunion
                       {verification.rapport.resume.verifies > 1 ? 's' : ''} vérifiée
-                      {verification.rapport.resume.verifies > 1 ? 's' : ''} : toutes sont bien présentes dans l’agenda
-                      annoncé.
+                      {verification.rapport.resume.verifies > 1 ? 's' : ''} : aucune réunion à venir ne manque dans
+                      les agendas.
                     </MessageSucces>
                   ) : (
                     <MessageErreur>
-                      {verification.rapport.resume.supprimes > 0 && (
+                      <strong>
+                        {verification.rapport.resume.aReparer} réunion
+                        {verification.rapport.resume.aReparer > 1 ? 's' : ''} à venir manque
+                        {verification.rapport.resume.aReparer > 1 ? 'nt' : ''} dans les agendas Google.
+                      </strong>
+                      <br />
+                      {verification.rapport.supprimes.filter((a) => a.aVenir).length > 0 && (
                         <>
-                          <strong>
-                            {verification.rapport.resume.supprimes} réunion
-                            {verification.rapport.resume.supprimes > 1 ? 's' : ''} supprimée
-                            {verification.rapport.resume.supprimes > 1 ? 's' : ''} de l’agenda
-                          </strong>{' '}
-                          ({parProfesseur(verification.rapport.supprimes)}) — la séance existe toujours ici, mais son
-                          événement a été effacé côté Google.
+                          Événement effacé côté Google (
+                          {parProfesseur(verification.rapport.supprimes.filter((a) => a.aVenir))}) : la séance existe
+                          toujours ici, mais plus dans l’agenda.
                           <br />
                         </>
                       )}
-                      {verification.rapport.resume.introuvables > 0 && (
+                      {verification.rapport.introuvables.filter((a) => a.aVenir).length > 0 && (
                         <>
-                          <strong>
-                            {verification.rapport.resume.introuvables} introuvable
-                            {verification.rapport.resume.introuvables > 1 ? 's' : ''}
-                          </strong>{' '}
-                          ({parProfesseur(verification.rapport.introuvables)}) — absente de tous les agendas lisibles.
+                          Introuvable dans tous les agendas (
+                          {parProfesseur(verification.rapport.introuvables.filter((a) => a.aVenir))}).
                           <br />
                         </>
                       )}
-                      {verification.rapport.resume.sansEvenement > 0 && (
+                      {verification.rapport.sansEvenement.length > 0 && (
                         <>
-                          <strong>
-                            {verification.rapport.resume.sansEvenement} séance
-                            {verification.rapport.resume.sansEvenement > 1 ? 's' : ''} à venir sans événement
-                          </strong>{' '}
-                          ({parProfesseur(verification.rapport.sansEvenement)}) — rien n’a jamais été posé dans un
-                          agenda.
+                          Aucun événement n’a jamais été posé (
+                          {parProfesseur(verification.rapport.sansEvenement)}) — en général parce que Google était
+                          indisponible au moment de la planification.
+                          <br />
                         </>
                       )}
+                      Le bouton <strong>« Mettre à jour les réunions à venir »</strong> ci-dessous les recrée et
+                      renvoie l’invitation.
                     </MessageErreur>
+                  )}
+                  {verification.rapport.supprimes.filter((a) => !a.aVenir).length +
+                    verification.rapport.introuvables.filter((a) => !a.aVenir).length >
+                    0 && (
+                    <MessageInfo>
+                      {verification.rapport.supprimes.filter((a) => !a.aVenir).length +
+                        verification.rapport.introuvables.filter((a) => !a.aVenir).length}{' '}
+                      réunion(s) <strong>déjà passées</strong> n’ont plus d’événement dans l’agenda — souvent effacé
+                      par le professeur après son cours. Rien à faire : recréer l’événement d’un cours donné
+                      n’apporterait rien.
+                    </MessageInfo>
                   )}
                   {verification.rapport.resume.chezUnAutreCompte > 0 && (
                     <MessageInfo>
@@ -426,15 +437,15 @@ export function IntegrationGoogleMeet() {
                       {verification.rapport.resume.chezUnAutreCompte > 1 ? 's' : ''} se trouve
                       {verification.rapport.resume.chezUnAutreCompte > 1 ? 'nt' : ''} dans un autre agenda que celui
                       annoncé ({parProfesseur(verification.rapport.chezUnAutreCompte)}). Le lien fonctionne ; c’est le
-                      déménagement vers l’agenda du professeur qui reste à faire.
+                      déplacement vers l’agenda du professeur qui reste à faire.
                     </MessageInfo>
                   )}
                   {verification.rapport.resume.orphelins > 0 && (
                     <MessageInfo>
                       {verification.rapport.resume.orphelins} événement
-                      {verification.rapport.resume.orphelins > 1 ? 's' : ''} « HOC » traîne
-                      {verification.rapport.resume.orphelins > 1 ? 'nt' : ''} dans un agenda sans correspondre à aucune
-                      séance : ce sont des doublons, à supprimer à la main depuis Google Agenda.
+                      {verification.rapport.resume.orphelins > 1 ? 's' : ''} « HOC » ne correspond
+                      {verification.rapport.resume.orphelins > 1 ? 'ent' : ''} à aucune séance : ce sont des doublons
+                      laissés par un déplacement incomplet, à supprimer à la main depuis Google Agenda.
                     </MessageInfo>
                   )}
                   {!verification.rapport.tousLisibles && (
