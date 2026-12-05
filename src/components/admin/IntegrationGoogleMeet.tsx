@@ -116,6 +116,7 @@ export function IntegrationGoogleMeet() {
     let total = 0
     let versMeet = 0
     let versJitsi = 0
+    let meetRefuse = 0
     let nonSync = 0
     let restant = 0
 
@@ -129,6 +130,7 @@ export function IntegrationGoogleMeet() {
         basculees?: number
         versMeet?: number
         versJitsi?: number
+        meetRefuse?: number
         restant?: number
         rapport?: { calendrier: string }[]
       } | null
@@ -148,6 +150,7 @@ export function IntegrationGoogleMeet() {
       total += traitees
       versMeet += corps?.versMeet ?? 0
       versJitsi += corps?.versJitsi ?? 0
+      meetRefuse += corps?.meetRefuse ?? 0
       nonSync += (corps?.rapport ?? []).filter((r) => r.calendrier !== 'mis a jour').length
       restant = corps?.restant ?? 0
 
@@ -168,7 +171,14 @@ export function IntegrationGoogleMeet() {
             (restant > 0 ? ` ${restant} n’${restant > 1 ? 'ont' : 'a'} pas pu être traitée${restant > 1 ? 's' : ''} : relancez le bouton.` : '') +
             (nonSync > 0
               ? ` ${nonSync} n’${nonSync > 1 ? 'ont' : 'a'} pas pu être mise${nonSync > 1 ? 's' : ''} à jour dans l’agenda Google : prévenez ces participants du nouveau lien.`
-              : ' Les participants reçoivent l’invitation à jour par e-mail.'),
+              : ' Les participants reçoivent l’invitation à jour par e-mail.') +
+            /* Dire QUE le travail n'est pas fait, et non seulement ce qui a été fait : sans cette
+               phrase, l'écran annonçait « 279 réunions mises à jour, 279 vers Jitsi » à un admin
+               qui venait de demander Google Meet. Le quota Calendar de Google se recharge au bout
+               de quelques heures ; les salles Jitsi en place restent ouvrables d'ici là. */
+            (meetRefuse > 0
+              ? ` ${meetRefuse} n’${meetRefuse > 1 ? 'ont' : 'a'} pas pu passer sur Google Meet : Google a refusé d’y attacher la visioconférence, en général parce que le quota du compte hôte est épuisé pour la journée. Elles gardent un lien Jitsi ouvrable — relancez ce bouton dans quelques heures.`
+              : ''),
     })
   }
 

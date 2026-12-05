@@ -106,10 +106,22 @@ export default async function handler(request: Request): Promise<Response> {
       cible: FournisseurVisio,
       eventId: string | null,
       hote: HoteAgenda | null,
+      /* La salle DÉJÀ distribuée aux participants. Indispensable : voir le repli juste en dessous. */
+      lienExistant: string | null,
     ): Promise<{ lien: string; fournisseur: FournisseurVisio }> {
       if (cible === 'google_meet' && hote && eventId) {
         const lienMeet = await lienMeetDeLEvenement(hote, eventId).catch(() => null)
         if (lienMeet) return { lien: lienMeet, fournisseur: 'google_meet' }
+      }
+      /* MEET REFUSÉ — ON REPREND LA SALLE EN PLACE, ON N'EN TIRE PAS UNE NEUVE. Quota Calendar
+         épuisé, événement hors de portée : la réunion retombe sur Jitsi, qui reste ouvrable. Mais
+         si elle y est déjà, en tirer une autre condamnerait la salle que les participants viennent
+         de recevoir, et leur renverrait une invitation pour rien — à CHAQUE passage, puisque la
+         séance reste non conforme tant que Meet refuse.
+         Mesuré le 2026-12-05 : le quota de Google était épuisé sur plusieurs comptes de
+         professeurs, et chaque relance aurait redistribué 279 salles différentes. */
+      if (lienExistant && lienExistant.startsWith(domaine)) {
+        return { lien: lienExistant, fournisseur: 'jitsi' }
       }
       return { lien: nouveauLienVisio(), fournisseur: 'jitsi' }
     }
@@ -165,6 +177,13 @@ export default async function handler(request: Request): Promise<Response> {
 
     const rdvATraiter = (rdv ?? []).filter((l) => enCoursOuAVenir(l.debut, l.duree_minutes) && !conforme(l.lien_meet, 'google_meet'))
     let restant = 0
+    /* Réunions qui DEVAIENT passer sur Google Meet et n'ont pas pu : Google a refusé d'attacher la
+       visioconférence, le plus souvent parce que le quota Calendar du compte hôte est épuisé. Elles
+       gardent leur salle Jitsi, qui reste ouvrable, et un passage ultérieur les reprendra.
+       Compté et RENDU à l'appelant : sans ce chiffre, l'écran annonçait « 279 réunions mises à
+       jour, 279 vers Jitsi » à un admin qui venait justement de demander Meet — un succès affiché
+       pour un travail non fait. */
+    let meetRefuse = 0
 
     for (const ligne of rdvATraiter) {
       if (!tempsRestant()) {
@@ -173,13 +192,21 @@ export default async function handler(request: Request): Promise<Response> {
       }
       /* Un appel diagnostic est un rendez-vous de l'établissement : son hôte reste le compte
          officiel, pas celui d'un professeur. */
-      const { lien, fournisseur } = await lienPour('google_meet', ligne.google_event_id, integration)
+      const { lien, fournisseur } = await lienPour('google_meet', ligne.google_event_id, integration, ligne.lien_meet)
+      if (fournisseur === 'jitsi') meetRefuse += 1
       const { error } = await serviceClient.from('rendez_vous').update({ lien_meet: lien }).eq('id', ligne.id)
       if (error) {
         echecs.push({ table: 'rendez_vous', id: ligne.id, raison: error.message })
         continue
       }
-      rapport.push({ table: 'rendez_vous', id: ligne.id, fournisseur, calendrier: await poser(integration, ligne.google_event_id, lien) })
+      rapport.push({
+        table: 'rendez_vous',
+        id: ligne.id,
+        fournisseur,
+        /* Lien inchangé : rien à reposer. `sendUpdates=all` ferait partir une invitation à chaque
+           modification, et réécrire la même adresse ne réveillerait les participants pour rien. */
+        calendrier: lien === ligne.lien_meet ? 'mis a jour' : await poser(integration, ligne.google_event_id, lien),
+      })
     }
 
     // ── Événements d'agenda (admin et professeurs) ────────────────────────────
@@ -205,13 +232,19 @@ export default async function handler(request: Request): Promise<Response> {
         continue
       }
       const hoteEvenement = await hotePour(ligne.cree_par)
-      const { lien, fournisseur } = await lienPour('google_meet', ligne.google_event_id, hoteEvenement)
+      const { lien, fournisseur } = await lienPour('google_meet', ligne.google_event_id, hoteEvenement, ligne.lien_meet)
+      if (fournisseur === 'jitsi') meetRefuse += 1
       const { error } = await serviceClient.from('evenements_admin').update({ lien_meet: lien }).eq('id', ligne.id)
       if (error) {
         echecs.push({ table: 'evenements_admin', id: ligne.id, raison: error.message })
         continue
       }
-      rapport.push({ table: 'evenements_admin', id: ligne.id, fournisseur, calendrier: await poser(hoteEvenement, ligne.google_event_id, lien) })
+      rapport.push({
+        table: 'evenements_admin',
+        id: ligne.id,
+        fournisseur,
+        calendrier: lien === ligne.lien_meet ? 'mis a jour' : await poser(hoteEvenement, ligne.google_event_id, lien),
+      })
     }
 
     // ── Sessions de test oral (collectif : restent sur Jitsi) ─────────────────
@@ -460,7 +493,13 @@ export default async function handler(request: Request): Promise<Response> {
          sens de la panne vue le 2026-12-04 : perdre Calendar ne doit pas faire perdre la salle.
          `upsert` et non `update` : deux séances à venir n'avaient aucune ligne `video_sessions`
          du tout, et un `update` ne les aurait jamais rattrapées. */
-      const { lien, fournisseur } = await lienPour(cible, visio?.google_event_id ?? null, hoteSeance)
+      const { lien, fournisseur } = await lienPour(
+        cible,
+        visio?.google_event_id ?? null,
+        hoteSeance,
+        visio?.room_ref ?? null,
+      )
+      if (cible === 'google_meet' && fournisseur === 'jitsi') meetRefuse += 1
       const { error } = await serviceClient.from('video_sessions').upsert(
         {
           session_id: seance.id,
@@ -480,7 +519,10 @@ export default async function handler(request: Request): Promise<Response> {
         table: 'video_sessions',
         id: seance.id,
         fournisseur,
-        calendrier: await poser(hoteSeance, visio?.google_event_id ?? null, lien),
+        /* Lien inchangé — Meet refusé et la salle Jitsi reprise telle quelle : rien à reposer sur
+           l'événement, et surtout aucune invitation à renvoyer. */
+        calendrier:
+          lien === visio?.room_ref ? 'mis a jour' : await poser(hoteSeance, visio?.google_event_id ?? null, lien),
       })
     }
 
@@ -489,6 +531,7 @@ export default async function handler(request: Request): Promise<Response> {
       basculees: rapport.length,
       versMeet: rapport.filter((r) => r.fournisseur === 'google_meet').length,
       versJitsi: rapport.filter((r) => r.fournisseur === 'jitsi').length,
+      meetRefuse,
       /* Nombre de réunions laissées pour le prochain appel, faute de temps. Zéro = terminé. */
       restant,
       compteGoogleConnecte: Boolean(integration),

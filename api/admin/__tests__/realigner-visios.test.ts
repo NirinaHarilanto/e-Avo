@@ -170,6 +170,7 @@ async function appeler() {
     basculees: number
     versMeet: number
     versJitsi: number
+    meetRefuse: number
     restant: number
     nonDeplacees: { id: string; raison: string }[]
     rapport: { id: string; calendrier: string }[]
@@ -354,5 +355,38 @@ describe('realigner-visios — le fournisseur visé suit le type de cours', () =
     expect(corps.nonDeplacees).toEqual([{ id: 'seance-1', raison: QUOTA }])
     expect(corps.versMeet).toBe(0)
     expect(corps.versJitsi).toBe(1)
+  })
+
+  /* QUOTA GOOGLE ÉPUISÉ : ON GARDE LA SALLE, ON NE LA RETIRE PAS AU SORT.
+   *
+   * Relevé en production le 2026-12-05 : le quota Calendar de plusieurs comptes de professeurs
+   * était épuisé, Google refusait d'attacher un Meet, et le repli tirait alors une salle Jitsi
+   * NEUVE — condamnant celle que les participants venaient de recevoir, et leur renvoyant une
+   * invitation. À chaque passage, puisque la séance reste non conforme tant que Meet refuse : 279
+   * salles redistribuées par relance. */
+  it('garde la salle Jitsi déjà distribuée quand Google refuse d’attacher le Meet', async () => {
+    evenementEstAccessible = true
+    lienMeetObtenu = null // Google refuse : quota épuisé
+    base.sessions = [{ ...seance(), type: 'individuel' }]
+    base.video_sessions = [
+      {
+        session_id: 'seance-1',
+        provider: 'jitsi',
+        room_ref: `${DOMAINE}/hocdejadistribuee`,
+        google_event_id: 'event-en-place',
+        organisateur_email: 'admin@harionlineclub.com',
+      },
+    ]
+
+    const corps = await appeler()
+
+    /* La salle est reprise telle quelle, et le fournisseur dit la vérité : Jitsi. */
+    expect(upserts.at(-1)?.room_ref).toBe(`${DOMAINE}/hocdejadistribuee`)
+    expect(upserts.at(-1)?.provider).toBe('jitsi')
+    /* AUCUNE réécriture de l'événement, donc aucune invitation renvoyée pour rien. */
+    expect(modifications).toEqual([])
+    /* Et le refus est COMPTÉ : sans lui, l'écran annonçait « mise à jour » un travail non fait. */
+    expect(corps.meetRefuse).toBe(1)
+    expect(corps.versMeet).toBe(0)
   })
 })
