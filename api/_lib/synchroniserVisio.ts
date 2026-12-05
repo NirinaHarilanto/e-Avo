@@ -3,6 +3,7 @@ import type { createClient } from '@supabase/supabase-js'
 import type { Database } from '../../src/types/database.types.js'
 import {
   deplacerEvenement,
+  integrationDetentriceDeLEvenement,
   integrationHoteDeLaSession,
   modifierEvenementVisio,
   noterErreurGoogle,
@@ -20,7 +21,26 @@ type ServiceClient = ReturnType<typeof createClient<Database>>
    L'événement est visé avec le jeton du compte qui l'HÉBERGE — celui du professeur de la séance
    depuis 0107, et non plus systématiquement celui de l'établissement. Se tromper de compte donne
    un 404 que Google ne distingue pas d'un événement supprimé : la séance semblerait déplacée côté
-   HOC alors qu'elle resterait à son ancienne heure dans l'agenda du professeur et de ses élèves. */
+   HOC alors qu'elle resterait à son ancienne heure dans l'agenda du professeur et de ses élèves.
+
+   QUI HÉBERGE SE LIT DANS `organisateur_email`, et ne se déduit PAS du professeur du moment : un
+   changement de professeur se fait en SQL (0055, 0148) et laisse l'événement dans l'agenda du
+   précédent. Les trois fonctions ci-dessous visaient l'hôte attendu, donc le mauvais agenda dès
+   qu'une séance avait été transférée — 89 événements fantômes constatés en production le
+   2026-12-05, dont ceux de séances pourtant annulées. L'hôte attendu reste le repli quand
+   l'adresse est absente (visios d'avant 0107) ou que son compte n'écrit plus. */
+async function detenteurOuHote(
+  serviceClient: ServiceClient,
+  params: { sessionId: string; etablissementId: string; organisateurEmail: string | null },
+) {
+  const detenteur = await integrationDetentriceDeLEvenement(
+    serviceClient,
+    params.organisateurEmail,
+    params.etablissementId,
+  )
+  if (detenteur) return detenteur
+  return integrationHoteDeLaSession(serviceClient, params.sessionId, params.etablissementId)
+}
 
 export async function deplacerVisio(
   serviceClient: ServiceClient,
@@ -28,14 +48,18 @@ export async function deplacerVisio(
 ): Promise<void> {
   const { data: video } = await serviceClient
     .from('video_sessions')
-    .select('google_event_id')
+    .select('google_event_id, organisateur_email')
     .eq('session_id', params.sessionId)
     .maybeSingle()
   if (!video?.google_event_id) return
 
   let hote: Awaited<ReturnType<typeof integrationHoteDeLaSession>> = null
   try {
-    hote = await integrationHoteDeLaSession(serviceClient, params.sessionId, params.etablissementId)
+    hote = await detenteurOuHote(serviceClient, {
+      sessionId: params.sessionId,
+      etablissementId: params.etablissementId,
+      organisateurEmail: video.organisateur_email,
+    })
     if (!hote) return
     // Le lien Meet est porté par l'événement : le déplacer plutôt que le recréer évite d'envoyer
     // aux élèves un second lien qui invaliderait celui déjà noté dans leur agenda.
@@ -66,7 +90,7 @@ export async function synchroniserInvitesVisio(
 ): Promise<void> {
   const { data: video } = await serviceClient
     .from('video_sessions')
-    .select('google_event_id, room_ref')
+    .select('google_event_id, room_ref, organisateur_email')
     .eq('session_id', params.sessionId)
     .maybeSingle()
   if (!video?.google_event_id) return
@@ -88,7 +112,11 @@ export async function synchroniserInvitesVisio(
 
   let hote: Awaited<ReturnType<typeof integrationHoteDeLaSession>> = null
   try {
-    hote = await integrationHoteDeLaSession(serviceClient, params.sessionId, params.etablissementId)
+    hote = await detenteurOuHote(serviceClient, {
+      sessionId: params.sessionId,
+      etablissementId: params.etablissementId,
+      organisateurEmail: video.organisateur_email,
+    })
     if (!hote) return
     const participants = await emailsParticipants(
       serviceClient,
@@ -115,14 +143,18 @@ export async function annulerVisio(
 ): Promise<void> {
   const { data: video } = await serviceClient
     .from('video_sessions')
-    .select('google_event_id')
+    .select('google_event_id, organisateur_email')
     .eq('session_id', params.sessionId)
     .maybeSingle()
 
   if (video?.google_event_id) {
     let hote: Awaited<ReturnType<typeof integrationHoteDeLaSession>> = null
     try {
-      hote = await integrationHoteDeLaSession(serviceClient, params.sessionId, params.etablissementId)
+      hote = await detenteurOuHote(serviceClient, {
+        sessionId: params.sessionId,
+        etablissementId: params.etablissementId,
+        organisateurEmail: video.organisateur_email,
+      })
       if (hote) {
         await supprimerEvenement(hote, video.google_event_id)
         await noterErreurHote(serviceClient, hote, null)

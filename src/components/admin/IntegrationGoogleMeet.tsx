@@ -32,15 +32,20 @@ interface RapportAgendas {
     supprimes: number
     introuvables: number
     chezUnAutreCompte: number
+    chezLAncienProfesseur: number
     sansEvenement: number
     orphelins: number
     aReparer: number
+    /* Les cours fantômes À VENIR, seuls concernés par le nettoyage : l'historique d'un professeur
+       lui appartient, même quand HOC ne le réclame plus. */
+    fantomes: number
   }
   supprimes: LigneAgenda[]
   introuvables: LigneAgenda[]
   chezUnAutreCompte: LigneAgenda[]
+  chezLAncienProfesseur: LigneAgenda[]
   sansEvenement: LigneAgenda[]
-  orphelins: { titre: string; debut: string; compte: string }[]
+  orphelins: { titre: string; debut: string; compte: string; aVenir: boolean }[]
 }
 
 /* « 3 pour Faniry, 1 pour Ashley » : l'admin veut savoir QUI est touché, pas lire une liste de
@@ -79,6 +84,10 @@ export function IntegrationGoogleMeet() {
   const [verification, setVerification] = useState<{ enCours: boolean; rapport: RapportAgendas | null }>({
     enCours: false,
     rapport: null,
+  })
+  const [nettoyage, setNettoyage] = useState<{ enCours: boolean; resultat: string | null }>({
+    enCours: false,
+    resultat: null,
   })
 
   const retourGoogle = parametresUrl.get('google')
@@ -202,6 +211,69 @@ export function IntegrationGoogleMeet() {
       return
     }
     setVerification({ enCours: false, rapport: corps })
+  }
+
+  /* RETIRE LES COURS FANTÔMES des agendas : les événements « HOC » à venir que plus aucune séance
+     ne réclame. Geste séparé du réalignement, et séparé du diagnostic, parce qu'il SUPPRIME dans
+     l'agenda personnel d'un professeur. La liste n'est pas celle affichée ici : la route la
+     recalcule juste avant de supprimer, et refuse de toucher à quoi que ce soit si un seul agenda
+     n'a pas pu être lu. */
+  async function nettoyerFantomes() {
+    if (!session) return
+    setNettoyage({ enCours: true, resultat: null })
+    setErreur(null)
+
+    let supprimes = 0
+    const parCompte = new Map<string, number>()
+    const echecs: string[] = []
+
+    /* Même boucle que le réalignement : la route travaille sur un budget de temps et dit combien
+       de fantômes elle n'a pas eu le temps de traiter. Plafond de passages pour qu'un échec
+       répété ne tourne pas indéfiniment. */
+    for (let passage = 0; passage < 20; passage += 1) {
+      const reponse = await fetch('/api/admin/nettoyer-evenements-fantomes', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await jetonAcces()}` },
+      }).catch(() => null)
+      const corps = (await reponse?.json().catch(() => null)) as
+        | {
+            error?: string
+            supprimes?: { compte: string }[]
+            echecs?: { compte: string; raison: string }[]
+            restant?: number
+          }
+        | null
+
+      if (!reponse?.ok || !corps || corps.error) {
+        setNettoyage({ enCours: false, resultat: null })
+        setErreur(corps?.error ?? 'Le nettoyage des agendas a échoué.')
+        return
+      }
+      for (const s of corps.supprimes ?? []) {
+        supprimes += 1
+        parCompte.set(s.compte, (parCompte.get(s.compte) ?? 0) + 1)
+      }
+      for (const e of corps.echecs ?? []) echecs.push(`${e.compte} : ${e.raison}`)
+      /* Rien supprimé et rien en attente : il n'y a plus de fantôme, ou aucun n'est accessible.
+         Insister ferait boucler sur le même refus. */
+      if (!corps.restant || (corps.supprimes ?? []).length === 0) break
+    }
+
+    const detail = [...parCompte].map(([compte, n]) => `${n} chez ${compte}`).join(', ')
+    setNettoyage({
+      enCours: false,
+      resultat:
+        supprimes === 0
+          ? echecs.length > 0
+            ? `Aucun cours fantôme retiré. ${echecs.slice(0, 3).join(' ; ')}`
+            : 'Aucun cours fantôme à retirer : les agendas ne contiennent rien en trop.'
+          : `${supprimes} cours fantôme${supprimes > 1 ? 's' : ''} retiré${supprimes > 1 ? 's' : ''} des agendas (${detail}).${
+              echecs.length > 0 ? ` ${echecs.length} refus de Google : ${echecs.slice(0, 2).join(' ; ')}` : ''
+            }`,
+    })
+    /* Le rapport affiché devient faux dès la première suppression : on le relit plutôt que de le
+       laisser annoncer des fantômes qui n'existent plus. */
+    await verifierAgendas()
   }
 
   async function connecter() {
@@ -426,6 +498,15 @@ export function IntegrationGoogleMeet() {
                           <br />
                         </>
                       )}
+                      {verification.rapport.resume.chezLAncienProfesseur > 0 && (
+                        <>
+                          Cours resté dans l’agenda de l’<strong>ancien professeur</strong> (
+                          {parProfesseur(verification.rapport.chezLAncienProfesseur)}) : le professeur actuel ne le
+                          voit pas dans son propre agenda. C’est ce qui arrive quand on change le professeur d’un
+                          élève.
+                          <br />
+                        </>
+                      )}
                       Le bouton <strong>« Mettre à jour les réunions à venir »</strong> ci-dessous les recrée et
                       renvoie l’invitation.
                     </MessageErreur>
@@ -454,8 +535,22 @@ export function IntegrationGoogleMeet() {
                     <MessageInfo>
                       {verification.rapport.resume.orphelins} événement
                       {verification.rapport.resume.orphelins > 1 ? 's' : ''} « HOC » ne correspond
-                      {verification.rapport.resume.orphelins > 1 ? 'ent' : ''} à aucune séance : ce sont des doublons
-                      laissés par un déplacement incomplet, à supprimer à la main depuis Google Agenda.
+                      {verification.rapport.resume.orphelins > 1 ? 'ent' : ''} à aucune séance : ce sont des cours
+                      fantômes, laissés dans l’agenda d’un professeur par un changement de professeur.
+                      {verification.rapport.resume.fantomes > 0 ? (
+                        <>
+                          {' '}
+                          <strong>
+                            {verification.rapport.resume.fantomes} {verification.rapport.resume.fantomes > 1 ? 'sont' : 'est'}{' '}
+                            encore à venir
+                          </strong>{' '}
+                          et {verification.rapport.resume.fantomes > 1 ? 'occupent' : 'occupe'} un créneau pour rien :
+                          le bouton « Retirer les cours fantômes » {verification.rapport.resume.fantomes > 1 ? 'les' : 'le'}{' '}
+                          efface. Les événements déjà passés ne sont jamais touchés.
+                        </>
+                      ) : (
+                        <> Tous sont déjà passés : rien à retirer, l’historique d’un professeur lui appartient.</>
+                      )}
                     </MessageInfo>
                   )}
                   {!verification.rapport.tousLisibles && (
@@ -503,6 +598,26 @@ export function IntegrationGoogleMeet() {
                 style={{ ...boutonNeutreStyle, alignSelf: 'flex-start' }}
               >
                 {bascule.enCours ? 'Mise à jour en cours…' : 'Mettre à jour les réunions à venir'}
+              </button>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: 0, lineHeight: 1.6 }}>
+                <strong style={{ color: 'var(--ink)' }}>Cours fantômes dans les agendas.</strong> Quand un élève change
+                de professeur, son cours passe au nouveau dans Hari Online Club mais reste dans l’agenda Google de
+                l’ancien, qui continue de voir un rendez-vous qu’il n’a plus. Ce bouton{' '}
+                <strong>retire des agendas les cours « HOC » à venir que plus aucune séance ne réclame</strong>. Les
+                événements déjà passés ne sont jamais touchés, et rien n’est supprimé si un seul agenda n’a pas pu
+                être lu. Lancez d’abord <strong>« Vérifier les agendas »</strong> pour voir ce qui est concerné.
+              </p>
+              {nettoyage.resultat && <MessageSucces>{nettoyage.resultat}</MessageSucces>}
+              <button
+                type="button"
+                onClick={nettoyerFantomes}
+                disabled={nettoyage.enCours}
+                style={{ ...boutonNeutreStyle, alignSelf: 'flex-start' }}
+              >
+                {nettoyage.enCours ? 'Nettoyage en cours…' : 'Retirer les cours fantômes'}
               </button>
             </div>
 

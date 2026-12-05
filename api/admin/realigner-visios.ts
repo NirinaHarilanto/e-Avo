@@ -395,10 +395,23 @@ export default async function handler(request: Request): Promise<Response> {
              événement déjà hébergé par le professeur renvoyait 404 et survivait dans son agenda.
              Chaque jeton n'ouvre que son propre agenda, donc tenter les deux ne touche jamais
              celui d'un tiers. Best effort : un événement hérité d'un compte Google abandonné
-             reste de toute façon hors de portée. */
+             reste de toute façon hors de portée.
+
+             LE COMPTE NOTÉ DANS `organisateur_email` EST TENTÉ LUI AUSSI, et c'est le seul qui
+             compte quand la séance a changé de professeur : l'événement est alors chez le
+             PRÉCÉDENT, qui n'est ni le nouvel hôte ni l'établissement. Sans lui, chaque transfert
+             laissait un cours fantôme dans l'agenda de l'ancien professeur, jusqu'au bout de la
+             récurrence — 63 pour une seule professeure au 2026-12-05, jusqu'en mars 2027, pour
+             une élève qu'elle n'avait plus. */
           if (visio?.google_event_id && visio.google_event_id !== cree.eventId) {
-            const comptes = [hoteSeance, ...(integration ? [integration] : [])]
-            await Promise.all(comptes.map((compte) => supprimerEvenement(compte, visio.google_event_id!).catch(() => {})))
+            const detenteur = await hoteParEmail(visio.organisateur_email)
+            const comptes = [hoteSeance, ...(integration ? [integration] : []), ...(detenteur ? [detenteur] : [])]
+            /* Dédoublonnés par adresse : le détenteur est très souvent l'un des deux autres, et
+               une seconde suppression du même événement par le même compte ne sert à rien. */
+            const parAdresse = new Map(comptes.map((compte) => [compte.googleEmail, compte]))
+            await Promise.all(
+              [...parAdresse.values()].map((compte) => supprimerEvenement(compte, visio.google_event_id!).catch(() => {})),
+            )
           }
 
           const { error } = await serviceClient.from('video_sessions').upsert(

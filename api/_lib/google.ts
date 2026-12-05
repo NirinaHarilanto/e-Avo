@@ -516,6 +516,60 @@ export async function integrationHoteDeLaSession(
   return integrationHoteReunion(serviceClient, { organisateurId: data?.teacher_id ?? null, etablissementId })
 }
 
+/**
+ * Compte qui DÉTIENT un événement, retrouvé depuis l'adresse notée à sa création
+ * (`video_sessions.organisateur_email`) — et non depuis le professeur du moment.
+ *
+ * Les deux diffèrent dès qu'une séance change de professeur : `attribuer_professeur` (0055) et
+ * `remplacer_professeur` (0148) sont des fonctions SQL, hors de portée de Google, et réécrivent
+ * `sessions.teacher_id` sans toucher aux agendas. L'événement reste donc chez le professeur
+ * précédent, seul compte habilité à le modifier ou à le supprimer — viser le nouveau renvoie un
+ * 404 que rien ne distingue d'un événement déjà effacé, et l'incident est avalé.
+ *
+ * Mesuré en production le 2026-12-05 : 89 événements « HOC - … » debout dans l'agenda de
+ * professeurs qui n'avaient plus ces cours, dont 63 chez une seule et jusqu'en mars 2027, et
+ * 22 séances à venir dont le professeur actuel ne voyait rien dans son propre agenda.
+ *
+ * `null` quand l'adresse est vide, inconnue, ou que son compte n'écrit plus : l'appelant retombe
+ * alors sur l'hôte attendu, faute de mieux.
+ */
+export async function integrationDetentriceDeLEvenement(
+  serviceClient: ServiceClient,
+  organisateurEmail: string | null | undefined,
+  etablissementId: string,
+): Promise<HoteReunion | null> {
+  if (!googleEstConfigure() || !organisateurEmail) return null
+
+  const etablissement = await integrationDeLEtablissement(serviceClient, etablissementId).catch(() => null)
+  if (etablissement && memeAdresseGoogle(etablissement.googleEmail, organisateurEmail)) {
+    return {
+      type: 'etablissement',
+      etablissementId: etablissement.etablissementId,
+      accessToken: etablissement.accessToken,
+      googleEmail: etablissement.googleEmail,
+    }
+  }
+
+  /* Comparaison en mémoire, et non `eq` ou `ilike` sur la colonne : `ilike` traite `_` comme un
+     joker, or une adresse peut en contenir. La table compte une ligne par professeur connecté. */
+  const { data: comptes } = await serviceClient
+    .from('google_integrations_personnelles')
+    .select('profile_id, google_email')
+  const ligne = (comptes ?? []).find((c) => memeAdresseGoogle(c.google_email, organisateurEmail))
+  if (!ligne) return null
+
+  const personnelle = await integrationPersonnelleDeLaPersonne(serviceClient, ligne.profile_id).catch(() => null)
+  /* Un jeton en lecture seule ne supprime ni ne modifie rien (connexions d'avant 0107) : le dire
+     ici plutôt que de laisser Google refuser au moment de l'écriture. */
+  if (!personnelle?.peutEcrire) return null
+  return {
+    type: 'professeur',
+    profileId: personnelle.profileId,
+    accessToken: personnelle.accessToken,
+    googleEmail: personnelle.googleEmail,
+  }
+}
+
 /* Événements du calendrier personnel sur une fenêtre donnée — lecture seule, jamais réutilisés
    pour créer ou modifier quoi que ce soit côté Google (voir SCOPE_GOOGLE_PERSONNEL). Les
    événements « toute la journée » sont ignorés, même raison que `occupationsAgenda` : ce sont des
