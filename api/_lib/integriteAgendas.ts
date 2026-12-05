@@ -101,6 +101,13 @@ export async function auditAgendas(
   etablissementId: string,
   debut: Date,
   fin: Date,
+  /* Fenêtre des lectures EN BASE, quand elle doit être plus large que celle des agendas. Un
+     événement n'est déclaré orphelin que si aucune ligne chargée ne le réclame : une séance hors
+     fenêtre ne réclame rien, et son événement passerait pour un fantôme. Le cas existe dès qu'un
+     déplacement de séance a échoué côté Google — la séance est à sa nouvelle date, l'événement
+     resté à l'ancienne. Le nettoyage, qui supprime, s'en sert pour charger bien au-delà de ce
+     qu'il inventorie ; le diagnostic, qui ne fait que lire, s'en passe. */
+  bornesBase?: { debut: Date; fin: Date },
 ): Promise<Audit> {
   const maintenant = Date.now()
 
@@ -205,7 +212,10 @@ export async function auditAgendas(
   const tousLisibles = comptesRendus.every((c) => c.lisible)
 
   /* ── Ce que la base prétend ── */
-  const bornes = { debut: debut.toISOString(), fin: fin.toISOString() }
+  const bornes = {
+    debut: (bornesBase?.debut ?? debut).toISOString(),
+    fin: (bornesBase?.fin ?? fin).toISOString(),
+  }
 
   const { data: seances } = await lireToutesLesLignes((d, f) =>
     serviceClient
@@ -373,7 +383,9 @@ export async function auditAgendas(
   const trier = (liste: Anomalie[]) => [...liste].sort((a, b) => a.debut.localeCompare(b.debut))
 
   return {
-    fenetre: bornes,
+    /* La fenêtre des AGENDAS, celle que l'écran affiche : c'est elle qui borne ce qui a été
+       inventorié, donc ce sur quoi les constats portent. */
+    fenetre: { debut: debut.toISOString(), fin: fin.toISOString() },
     comptes: comptesRendus,
     tousLisibles,
     verifies,

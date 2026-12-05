@@ -46,12 +46,24 @@ export default async function handler(request: Request): Promise<Response> {
     const { serviceClient, etablissementId } = await requireAdmin(request)
     const depart = Date.now()
 
-    /* La fenêtre part de MAINTENANT, et non du passé proche comme le diagnostic : ici on écrit, et
-       la garde « à venir » doit être portée par la requête elle-même autant que par le filtre. */
+    /* La fenêtre des AGENDAS part de MAINTENANT, et non du passé proche comme le diagnostic : ici
+       on écrit, et la garde « à venir » doit être portée par la lecture elle-même autant que par
+       le filtre. Aucun événement passé n'est donc même inventorié. */
     const debut = new Date(depart)
     const fin = new Date(depart + JOURS_A_VENIR * 86_400_000)
 
-    const audit = await auditAgendas(serviceClient, etablissementId, debut, fin)
+    /* EN BASE, ON CHARGE BEAUCOUP PLUS LARGE. Un événement n'est fantôme que si aucune ligne
+       chargée ne le réclame : une séance hors fenêtre ne réclame rien, et son événement serait
+       supprimé à tort. Le cas se produit dès qu'un déplacement de séance a échoué côté Google —
+       la séance est à sa nouvelle date, l'événement resté à l'ancienne, et les deux peuvent
+       tomber de part et d'autre de la borne. Lire large ne coûte que des lignes de base ; se
+       tromper coûte un cours effacé dans l'agenda d'un professeur. */
+    const bornesBase = {
+      debut: new Date(depart - 2 * JOURS_A_VENIR * 86_400_000),
+      fin: new Date(depart + 2 * JOURS_A_VENIR * 86_400_000),
+    }
+
+    const audit = await auditAgendas(serviceClient, etablissementId, debut, fin, bornesBase)
 
     /* Un agenda illisible n'a pas été inventorié : ses événements passeraient tous pour réclamés
        par personne. Supprimer dans ces conditions effacerait de vrais cours chez les autres — on
